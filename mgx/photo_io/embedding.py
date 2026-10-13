@@ -5,10 +5,15 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import os
 from pathlib import Path
 
 from PIL import Image, ImageOps
+
+logger = logging.getLogger(__name__)
+
+_warned_missing_dashscope_key = False
 
 
 def skip_embedding() -> bool:
@@ -31,6 +36,13 @@ def embed_jpeg_path(jpeg_path: Path) -> list[float] | None:
         return None
     api_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
     if not api_key:
+        global _warned_missing_dashscope_key
+        if not _warned_missing_dashscope_key:
+            logger.warning(
+                "DASHSCOPE_API_KEY is unset; photo embeddings will be NULL. "
+                "Set the key for real ingest, or MGX_SKIP_EMBEDDING=1 to silence this in tests."
+            )
+            _warned_missing_dashscope_key = True
         return None
 
     import dashscope

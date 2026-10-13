@@ -59,3 +59,17 @@ def test_ingest_heic_creates_jpeg_cache(tmp_path, monkeypatch):
     jpegs = list(cache_dir.glob("*.jpg"))
     assert len(jpegs) == 1
     assert jpegs[0].stat().st_size > 0
+
+
+def test_missing_dashscope_key_warns(tmp_path, monkeypatch, caplog):
+    from mgx.photo_io import embedding
+
+    monkeypatch.delenv("MGX_SKIP_EMBEDDING", raising=False)
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    monkeypatch.setattr(embedding, "_warned_missing_dashscope_key", False)
+    photo = tmp_path / "a.jpg"
+    _write_min_jpeg(photo)
+
+    with caplog.at_level("WARNING"):
+        assert embedding.embed_jpeg_path(photo) is None
+    assert "DASHSCOPE_API_KEY" in caplog.text
