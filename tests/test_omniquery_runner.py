@@ -99,3 +99,28 @@ def test_runner_embeds_knowledge_only_when_skip_embedding(tmp_path: Path, monkey
     conn.close()
     assert len(json.loads(title_vec)) == 64
     assert len(json.loads(summary_vec)) == 64
+
+
+def test_runner_limit_extracts_first_photo_only_and_skips_text(tmp_path: Path):
+    run_id, _ = _make_run(tmp_path)
+    second = tmp_path / "b.jpg"
+    second.write_bytes(b"jpeg")
+    conn = connect_run_db(tmp_path / "runs" / run_id / "run.db")
+    upsert_photo(conn, photo_id=2, path=str(second), jpeg_path=str(second), exif_time=None, address_full=None, address_nearest_poi=None, embedding_json=None)
+    conn.commit()
+    conn.close()
+    calls: list = []
+    invoke_info, _ = _stubs(calls)
+
+    def invoke_text(prompt):
+        raise AssertionError("invoke_text must not be called when info_only")
+
+    result = run_omniquery_baseline(
+        run_id, data_root=tmp_path, info_only=True, invoke_info=invoke_info, invoke_text=invoke_text, limit=1
+    )
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    ids = [r[0] for r in conn.execute("SELECT photo_id FROM photo_info")]
+    conn.close()
+    assert result["photo_count"] == 1
+    assert ids == [1]
+    assert len(calls) == 7

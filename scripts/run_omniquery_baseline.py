@@ -27,6 +27,7 @@ def main() -> int:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--data-root", type=Path, default=DATA_ROOT)
     parser.add_argument("--info-only", action="store_true")
+    parser.add_argument("--limit", type=int, default=None, help="only process the first N photos by id")
     args = parser.parse_args()
 
     engines: dict[str, QwenEngine] = {}
@@ -50,6 +51,7 @@ def main() -> int:
         info_only=args.info_only,
         invoke_info=invoke_info,
         invoke_text=invoke_text,
+        limit=args.limit,
     )
     print(
         f"run_id={result['run_id']} photos={result['photo_count']} contexts={result['context_count']} "

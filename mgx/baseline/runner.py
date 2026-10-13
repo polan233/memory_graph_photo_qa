@@ -24,11 +24,12 @@ def run_omniquery_baseline(
     info_only: bool = False,
     invoke_info=None,
     invoke_text=None,
+    limit: int | None = None,
 ) -> dict:
     base = run_dir(run_id, data_root=data_root)
     manifest_paths = {p["id"]: p["path"] for p in load_manifest(run_id, data_root=data_root)["photos"]}
     run_conn = connect_run_db(base / "run.db")
-    photos = run_conn.execute("SELECT * FROM photos ORDER BY id").fetchall()
+    photos = run_conn.execute("SELECT * FROM photos ORDER BY id LIMIT ?", (-1 if limit is None else limit,)).fetchall()
     run_conn.close()
 
     db_path = base / "baseline.db"
