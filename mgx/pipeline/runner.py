@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any, Callable
@@ -41,6 +42,10 @@ def progress_path(run_id: str, *, data_root: Path | None = None) -> Path:
     return run_dir(run_id, data_root=data_root or DATA_ROOT) / "progress.json"
 
 
+def _idle_progress() -> dict[str, Any]:
+    return {"phase": "idle", "percent": 0, "message": "", "error": None}
+
+
 def write_progress(
     run_id: str,
     *,
@@ -58,15 +63,21 @@ def write_progress(
     }
     path = progress_path(run_id, data_root=data_root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    tmp = path.parent / "progress.json.tmp"
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
     return payload
 
 
 def read_progress(run_id: str, *, data_root: Path | None = None) -> dict[str, Any]:
     path = progress_path(run_id, data_root=data_root)
     if not path.is_file():
-        return {"phase": "idle", "percent": 0, "message": "", "error": None}
-    return json.loads(path.read_text(encoding="utf-8"))
+        return _idle_progress()
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return _idle_progress()
 
 
 def _run_phases(
@@ -108,10 +119,11 @@ def _run_phases(
             data_root=data_root,
         )
     except Exception as exc:
+        prev = read_progress(run_id, data_root=data_root)
         write_progress(
             run_id,
-            phase=read_progress(run_id, data_root=data_root).get("phase") or "error",
-            percent=read_progress(run_id, data_root=data_root).get("percent") or 0,
+            phase=prev.get("phase") or "error",
+            percent=prev.get("percent") or 0,
             message=str(exc),
             error=str(exc),
             data_root=data_root,
