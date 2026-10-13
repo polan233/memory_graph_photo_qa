@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime
 from pathlib import Path
@@ -9,6 +10,8 @@ from typing import Any
 
 import exifread
 from PIL import ExifTags, Image as PILImage
+
+logger = logging.getLogger(__name__)
 
 
 def _no_metadata_mode() -> bool:
@@ -85,8 +88,12 @@ def extract_photo_metadata(path: Path) -> dict[str, str]:
     if time_val:
         result["exif_time"] = time_val
 
-    with path.open("rb") as fp:
-        tags = exifread.process_file(fp, details=False)
+    tags: dict = {}
+    try:
+        with path.open("rb") as fp:
+            tags = exifread.process_file(fp, details=False)
+    except Exception as exc:
+        logger.warning("exifread failed for %s: %s", path, exc)
 
     gps = _gps_from_exifread(tags)
     if gps:
