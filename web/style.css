@@ -1,0 +1,136 @@
+:root {
+  --bg: #f6f4ef;
+  --ink: #1c1b19;
+  --muted: #5c574f;
+  --accent: #2f5d50;
+  --line: #d8d2c4;
+  --card: #fffdf8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "IBM Plex Sans", "Source Han Sans SC", sans-serif;
+  background: linear-gradient(160deg, #efe8da 0%, var(--bg) 45%, #e7eee9 100%);
+  color: var(--ink);
+  min-height: 100vh;
+}
+
+header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.85);
+}
+
+header h1 {
+  margin: 0;
+  font-size: 1.15rem;
+  letter-spacing: 0.02em;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.tabs button {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0.45rem 0.8rem;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.tabs button.active {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--card);
+}
+
+main { padding: 1rem 1.25rem 2rem; }
+
+.tab { display: none; }
+.tab.active { display: block; }
+
+label {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0.35rem 0.75rem 0.35rem 0;
+  font-size: 0.92rem;
+}
+
+input, select, button {
+  font: inherit;
+}
+
+button {
+  background: var(--accent);
+  color: #f7fff9;
+  border: none;
+  padding: 0.4rem 0.85rem;
+  cursor: pointer;
+}
+
+button:hover { filter: brightness(1.05); }
+
+pre {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.75rem;
+  overflow: auto;
+  max-height: 28rem;
+  white-space: pre-wrap;
+}
+
+.progress-bar {
+  height: 10px;
+  background: #ddd6c8;
+  border-radius: 999px;
+  margin: 0.75rem 0;
+  overflow: hidden;
+}
+
+#progressFill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+#intermediateImg {
+  max-width: 320px;
+  margin-top: 0.75rem;
+  border: 1px solid var(--line);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.grid figure {
+  margin: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.35rem;
+  font-size: 0.75rem;
+}
+
+.grid img {
+  width: 100%;
+  height: 90px;
+  object-fit: cover;
+  display: block;
+}
+
+#runStatus { color: var(--muted); font-size: 0.9rem; }

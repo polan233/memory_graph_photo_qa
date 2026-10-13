@@ -1,0 +1,343 @@
+"""Lightweight Flask API for the memory graph experiment UI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from flask import Flask, jsonify, request, send_file, send_from_directory
+
+from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
+from mgx.graph.viz import expand_graph, graph_stats
+from mgx.photo_io.db import connect_run_db
+from mgx.photo_io.manifest import create_run, load_manifest, run_dir, runs_root
+from mgx.photo_io.scan import scan_photos
+from mgx.pipeline.runner import is_running, read_progress, start_pipeline
+from mgx.retrieve.nl import retrieve_photos_by_nl
+
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+
+
+def _cache_base(run_id: str, data_root: Path) -> Path:
+    from mgx.config import CACHE_ROOT_PATH
+
+    if CACHE_ROOT_PATH is not None:
+        return CACHE_ROOT_PATH / run_id
+    return run_dir(run_id, data_root=data_root)
+
+
+def list_runs(data_root: Path) -> list[dict[str, Any]]:
+    root = runs_root(data_root)
+    if not root.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    for child in sorted(root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        manifest_file = child / "run_manifest.json"
+        if not manifest_file.is_file():
+            continue
+        m = json.loads(manifest_file.read_text(encoding="utf-8"))
+        progress = read_progress(child.name, data_root=data_root)
+        out.append(
+            {
+                "run_id": m.get("run_id", child.name),
+                "photo_count": m.get("photo_count", 0),
+                "created_at": m.get("created_at"),
+                "status": progress.get("phase") or "idle",
+            }
+        )
+    return out
+
+
+def _run_status(run_id: str, data_root: Path) -> str:
+    if is_running(run_id):
+        return "running"
+    progress = read_progress(run_id, data_root=data_root)
+    return str(progress.get("phase") or "idle")
+
+
+def _photo_row(run_id: str, photo_id: int, data_root: Path):
+    db_path = run_dir(run_id, data_root=data_root) / "run.db"
+    if not db_path.is_file():
+        return None
+    conn = connect_run_db(db_path)
+    try:
+        return conn.execute("SELECT * FROM photos WHERE id=?", (int(photo_id),)).fetchone()
+    finally:
+        conn.close()
+
+
+def _load_json_if_exists(path: Path) -> Any:
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def intermediate_for_photo(run_id: str, photo_id: int, data_root: Path) -> dict[str, Any]:
+    row = _photo_row(run_id, photo_id, data_root)
+    cache = _cache_base(run_id, data_root) / "cache"
+    vlm = _load_json_if_exists(cache / "vlm" / f"{photo_id}.json")
+    faces_file = _load_json_if_exists(cache / "faces" / f"{photo_id}.json")
+    faces: list[Any] = []
+    if faces_file and isinstance(faces_file, dict):
+        faces = faces_file.get("faces") or []
+    elif row is not None:
+        conn = connect_run_db(run_dir(run_id, data_root=data_root) / "run.db")
+        try:
+            face_rows = conn.execute(
+                "SELECT id, bbox_json, score FROM faces WHERE photo_id=? ORDER BY id",
+                (int(photo_id),),
+            ).fetchall()
+            faces = [
+                {
+                    "id": r["id"],
+                    "bbox": json.loads(r["bbox_json"]),
+                    "score": r["score"],
+                }
+                for r in face_rows
+            ]
+        finally:
+            conn.close()
+
+    exif = None
+    if row is not None:
+        exif = {
+            "path": row["path"],
+            "jpeg_path": row["jpeg_path"],
+            "exif_time": row["exif_time"],
+            "address_full": row["address_full"],
+            "address_nearest_poi": row["address_nearest_poi"],
+        }
+    return {
+        "run_id": run_id,
+        "photo_id": int(photo_id),
+        "exif": exif,
+        "vlm": vlm,
+        "faces": faces,
+    }
+
+
+def list_knowledge(
+    run_id: str,
+    *,
+    data_root: Path,
+    knowledge_type: str | None = None,
+    source: str | None = None,
+) -> dict[str, Any]:
+    graph_path = run_dir(run_id, data_root=data_root) / "graph.db"
+    if not graph_path.is_file():
+        return {"run_id": run_id, "items": []}
+    from mgx.graph.schema import connect_graph_db
+
+    conn = connect_graph_db(graph_path)
+    try:
+        sql = (
+            "SELECT id, knowledge_type, title, summary, knowledge_json, confidence, created_at "
+            "FROM akb_knowledge"
+        )
+        params: list[Any] = []
+        if knowledge_type:
+            sql += " WHERE knowledge_type=?"
+            params.append(knowledge_type)
+        sql += " ORDER BY created_at DESC"
+        rows = conn.execute(sql, params).fetchall()
+        items = []
+        for r in rows:
+            kj = json.loads(r["knowledge_json"] or "{}")
+            if source and str(kj.get("source") or "") != source:
+                continue
+            items.append(
+                {
+                    "id": r["id"],
+                    "knowledge_type": r["knowledge_type"],
+                    "title": r["title"],
+                    "summary": r["summary"],
+                    "confidence": r["confidence"],
+                    "source": kj.get("source"),
+                    "knowledge_json": kj,
+                    "created_at": r["created_at"],
+                }
+            )
+    finally:
+        conn.close()
+    return {"run_id": run_id, "items": items}
+
+
+def create_app(*, data_root: Path | None = None) -> Flask:
+    root = (data_root or DATA_ROOT).expanduser().resolve()
+    app = Flask(__name__, static_folder=None)
+    app.config["MGX_DATA_ROOT"] = root
+
+    def _data_root() -> Path:
+        return Path(app.config["MGX_DATA_ROOT"])
+
+    @app.get("/")
+    def index():
+        return send_from_directory(WEB_DIR, "index.html")
+
+    @app.get("/web/<path:filename>")
+    def web_static(filename: str):
+        return send_from_directory(WEB_DIR, filename)
+
+    @app.get("/api/health")
+    def health():
+        return jsonify({"ok": True, "default_photo_dir": str(DEFAULT_PHOTO_DIR)})
+
+    @app.get("/api/runs")
+    def api_list_runs():
+        return jsonify({"runs": list_runs(_data_root())})
+
+    @app.post("/api/runs")
+    def api_create_run():
+        body = request.get_json(silent=True) or {}
+        paths_raw = body.get("paths")
+        photo_dir = body.get("photo_dir")
+        photo_list = body.get("photo_list")
+        limit = body.get("limit")
+        seed = body.get("seed")
+
+        if paths_raw:
+            photo_paths = [Path(p).expanduser().resolve() for p in paths_raw]
+        else:
+            if not photo_dir and not photo_list:
+                photo_dir = str(DEFAULT_PHOTO_DIR)
+            photo_paths = scan_photos(
+                photo_dir=Path(photo_dir) if photo_dir else None,
+                photo_list=Path(photo_list) if photo_list else None,
+                limit=int(limit) if limit is not None else None,
+                seed=int(seed) if seed is not None else None,
+            )
+        if not photo_paths:
+            return jsonify({"error": "No photos found"}), 400
+        run_id = create_run(photo_paths, data_root=_data_root())
+        return (
+            jsonify(
+                {
+                    "run_id": run_id,
+                    "photo_count": len(photo_paths),
+                }
+            ),
+            201,
+        )
+
+    @app.get("/api/runs/<run_id>")
+    def api_get_run(run_id: str):
+        try:
+            manifest = load_manifest(run_id, data_root=_data_root())
+        except FileNotFoundError:
+            return jsonify({"error": "run not found"}), 404
+        progress = read_progress(run_id, data_root=_data_root())
+        return jsonify(
+            {
+                **manifest,
+                "status": _run_status(run_id, _data_root()),
+                "progress": progress,
+            }
+        )
+
+    @app.post("/api/runs/<run_id>/pipeline")
+    def api_start_pipeline(run_id: str):
+        try:
+            load_manifest(run_id, data_root=_data_root())
+        except FileNotFoundError:
+            return jsonify({"error": "run not found"}), 404
+        body = request.get_json(silent=True) or {}
+        phases = body.get("phases")
+        try:
+            result = start_pipeline(run_id, phases=phases, data_root=_data_root())
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(result), 202
+
+    @app.get("/api/runs/<run_id>/progress")
+    def api_progress(run_id: str):
+        return jsonify(read_progress(run_id, data_root=_data_root()))
+
+    @app.get("/api/runs/<run_id>/photos/<int:photo_id>/intermediate")
+    def api_intermediate(run_id: str, photo_id: int):
+        return jsonify(intermediate_for_photo(run_id, photo_id, _data_root()))
+
+    @app.get("/api/runs/<run_id>/graph/stats")
+    def api_graph_stats(run_id: str):
+        return jsonify(graph_stats(run_id, data_root=_data_root()))
+
+    @app.get("/api/runs/<run_id>/graph/expand")
+    def api_graph_expand(run_id: str):
+        edge_types = request.args.getlist("edge_type") or None
+        if not edge_types and request.args.get("edge_types"):
+            edge_types = [t.strip() for t in request.args.get("edge_types", "").split(",") if t.strip()]
+        seed_node_id = request.args.get("seed_node_id", type=int)
+        seed_photo_id = request.args.get("seed_photo_id", type=int)
+        min_weight = request.args.get("min_weight", default=0.0, type=float)
+        max_neighbors = request.args.get("max_neighbors", default=32, type=int)
+        return jsonify(
+            expand_graph(
+                run_id,
+                seed_node_id=seed_node_id,
+                seed_photo_id=seed_photo_id,
+                edge_types=edge_types,
+                min_weight=min_weight,
+                max_neighbors=max_neighbors,
+                data_root=_data_root(),
+            )
+        )
+
+    @app.get("/api/runs/<run_id>/knowledge")
+    def api_knowledge(run_id: str):
+        return jsonify(
+            list_knowledge(
+                run_id,
+                data_root=_data_root(),
+                knowledge_type=request.args.get("knowledge_type") or request.args.get("type"),
+                source=request.args.get("source"),
+            )
+        )
+
+    @app.post("/api/runs/<run_id>/retrieve")
+    def api_retrieve(run_id: str):
+        body = request.get_json(silent=True) or {}
+        nl = body.get("nl_description") or body.get("query") or ""
+        result = retrieve_photos_by_nl(
+            run_id,
+            nl_description=nl,
+            time_range=body.get("time_range"),
+            address=body.get("address"),
+            time_alias=body.get("time_alias"),
+            people_names=body.get("people_names"),
+            limit=int(body.get("limit") or 16),
+            data_root=_data_root(),
+        )
+        return jsonify(result)
+
+    @app.get("/media/<run_id>/photo/<int:photo_id>")
+    def media_photo(run_id: str, photo_id: int):
+        row = _photo_row(run_id, photo_id, _data_root())
+        if row is None:
+            return jsonify({"error": "photo not found"}), 404
+        path = Path(row["jpeg_path"] or row["path"])
+        if not path.is_file():
+            return jsonify({"error": "file missing"}), 404
+        return send_file(path)
+
+    @app.get("/api/config")
+    def api_config():
+        return jsonify(
+            {
+                "default_photo_dir": str(DEFAULT_PHOTO_DIR),
+                "data_root": str(_data_root()),
+                "phases": list(
+                    __import__("mgx.pipeline.runner", fromlist=["DEFAULT_PHASES"]).DEFAULT_PHASES
+                ),
+            }
+        )
+
+    return app
+
+
+def main() -> None:
+    app = create_app()
+    app.run(host="127.0.0.1", port=5050, debug=True, threaded=True)
+
+
+if __name__ == "__main__":
+    main()

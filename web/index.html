@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>mgx memory graph experiment</title>
+  <link rel="stylesheet" href="/web/style.css" />
+</head>
+<body>
+  <header>
+    <h1>mgx experiment</h1>
+    <label>run
+      <select id="runSelect"></select>
+    </label>
+    <span id="runStatus"></span>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="dataset" class="active">Dataset</button>
+    <button data-tab="pipeline">Pipeline</button>
+    <button data-tab="intermediates">Intermediates</button>
+    <button data-tab="graph">Graph</button>
+    <button data-tab="knowledge">Knowledge</button>
+    <button data-tab="retrieve">Retrieve</button>
+  </nav>
+
+  <main>
+    <section id="tab-dataset" class="tab active">
+      <h2>Dataset</h2>
+      <p>选目录或路径列表，创建 run（跳过 <code>._*</code>）。</p>
+      <label>photo_dir <input id="photoDir" type="text" size="60" /></label>
+      <label>limit <input id="limit" type="number" min="1" value="20" /></label>
+      <label>seed <input id="seed" type="number" value="42" /></label>
+      <button id="btnCreateRun">Create run</button>
+      <pre id="datasetOut"></pre>
+    </section>
+
+    <section id="tab-pipeline" class="tab">
+      <h2>Pipeline</h2>
+      <p>默认阶段：ingest → face → vlm → build_graph → knowledge_mining</p>
+      <button id="btnRunAll">Run all</button>
+      <button id="btnRefreshProgress">Refresh progress</button>
+      <div class="progress-bar"><div id="progressFill"></div></div>
+      <pre id="progressOut"></pre>
+    </section>
+
+    <section id="tab-intermediates" class="tab">
+      <h2>Intermediates</h2>
+      <label>photo_id <input id="photoId" type="number" min="1" value="1" /></label>
+      <button id="btnLoadIntermediate">Load</button>
+      <pre id="intermediateOut"></pre>
+      <img id="intermediateImg" alt="" hidden />
+    </section>
+
+    <section id="tab-graph" class="tab">
+      <h2>Graph</h2>
+      <button id="btnGraphStats">Load stats</button>
+      <label>seed_photo_id <input id="seedPhotoId" type="number" min="1" value="1" /></label>
+      <label>edge_types <input id="edgeTypes" type="text" value="object_edge,person_edge,vision_edge" size="40" /></label>
+      <button id="btnGraphExpand">Expand</button>
+      <pre id="graphOut"></pre>
+    </section>
+
+    <section id="tab-knowledge" class="tab">
+      <h2>Knowledge</h2>
+      <label>type
+        <select id="knowledgeType">
+          <option value="">all</option>
+          <option value="pattern">pattern</option>
+          <option value="baseline">baseline</option>
+        </select>
+      </label>
+      <label>source
+        <select id="knowledgeSource">
+          <option value="">all</option>
+          <option value="stable">stable</option>
+          <option value="contextual">contextual</option>
+          <option value="evolving">evolving</option>
+        </select>
+      </label>
+      <button id="btnLoadKnowledge">Load</button>
+      <pre id="knowledgeOut"></pre>
+    </section>
+
+    <section id="tab-retrieve" class="tab">
+      <h2>Retrieve</h2>
+      <label>NL query <input id="nlQuery" type="text" size="50" placeholder="喝咖啡" /></label>
+      <button id="btnRetrieve">Retrieve</button>
+      <pre id="retrieveOut"></pre>
+      <div id="retrieveGrid" class="grid"></div>
+    </section>
+  </main>
+
+  <script src="/web/app.js"></script>
+</body>
+</html>
