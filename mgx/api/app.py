@@ -107,6 +107,9 @@ def intermediate_for_photo(run_id: str, photo_id: int, data_root: Path) -> dict[
             "exif_time": row["exif_time"],
             "address_full": row["address_full"],
             "address_nearest_poi": row["address_nearest_poi"],
+            "address_admin_json": row["address_admin_json"] if "address_admin_json" in row.keys() else None,
+            "gps_lat": row["gps_lat"] if "gps_lat" in row.keys() else None,
+            "gps_lon": row["gps_lon"] if "gps_lon" in row.keys() else None,
         }
     return {
         "run_id": run_id,

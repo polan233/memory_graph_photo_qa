@@ -71,12 +71,30 @@ def build_graph_for_run(run_id: str, *, data_root: Path | None = None) -> Dict[s
         photo_id = int(row["id"])
         sem = _load_vlm(vlm_dir, photo_id)
         year, month, day = parse_ymd(row["exif_time"])
+        admin = {}
+        raw_admin = row["address_admin_json"] if "address_admin_json" in row.keys() else None
+        if raw_admin:
+            try:
+                parsed = json.loads(raw_admin)
+                if isinstance(parsed, dict):
+                    admin = parsed
+            except (TypeError, json.JSONDecodeError):
+                admin = {}
+        location = {
+            "full": row["address_full"] or "",
+            "nearest_poi": row["address_nearest_poi"] or "",
+            "admin": admin,
+        }
+        if "gps_lat" in row.keys() and row["gps_lat"]:
+            location["gps_lat"] = row["gps_lat"]
+        if "gps_lon" in row.keys() and row["gps_lon"]:
+            location["gps_lon"] = row["gps_lon"]
         payload = {
             "photo_id": photo_id,
             "image_path": row["jpeg_path"] or row["path"],
             "photo_embedding": _load_json_list(row["embedding_json"]),
             "time": {"absolute": row["exif_time"] or "", "year": year, "month": month, "day": day},
-            "location": {"full": row["address_full"] or "", "nearest_poi": row["address_nearest_poi"] or ""},
+            "location": location,
             "people": {"faces": faces_by_photo.get(photo_id, [])},
             "ai_time": sem.get("fuzzy_time", ""),
             "ai_location": sem.get("fuzzy_location", ""),

@@ -42,6 +42,9 @@ def ingest_run(run_id: str, *, data_root: Path | None = None) -> dict:
                 exif_time=meta.get("exif_time"),
                 address_full=meta.get("address_full"),
                 address_nearest_poi=meta.get("address_nearest_poi"),
+                address_admin_json=meta.get("address_admin_json"),
+                gps_lat=meta.get("gps_lat"),
+                gps_lon=meta.get("gps_lon"),
                 embedding_json=emb_json,
             )
         conn.commit()

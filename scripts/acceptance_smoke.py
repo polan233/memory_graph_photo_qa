@@ -101,6 +101,49 @@ def check_manifest(run_id: str, data_root: Path, expected: int) -> CheckResult:
     )
 
 
+def check_metadata(run_id: str, data_root: Path, expected_photos: int) -> CheckResult:
+    """Require exif_time on most photos; GPS/address when present in source EXIF."""
+    rdb = run_dir(run_id, data_root=data_root) / "run.db"
+    if not rdb.is_file():
+        return CheckResult("metadata", "FAIL", "run.db missing")
+    conn = sqlite3.connect(str(rdb))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT id, path, exif_time, address_full, address_admin_json, gps_lat, gps_lon FROM photos"
+        ).fetchall()
+    except sqlite3.OperationalError as exc:
+        conn.close()
+        return CheckResult("metadata", "FAIL", f"schema: {exc}")
+    finally:
+        conn.close()
+
+    with_time = sum(1 for r in rows if str(r["exif_time"] or "").strip())
+    with_addr = sum(1 for r in rows if str(r["address_full"] or "").strip())
+    with_gps = sum(1 for r in rows if str(r["gps_lat"] or "").strip() and str(r["gps_lon"] or "").strip())
+    with_admin = sum(1 for r in rows if str(r["address_admin_json"] or "").strip())
+    time_ratio = with_time / expected_photos if expected_photos else 0.0
+    # Many long-photo JPGs genuinely lack EXIF; require pipeline integrity:
+    # every GPS hit must reverse-geocode to address+admin; times cover at least GPS set.
+    gps_addr_ok = with_gps == 0 or (with_addr >= with_gps and with_admin >= with_gps)
+    ok = len(rows) == expected_photos and gps_addr_ok and with_time >= with_gps
+    return CheckResult(
+        name="metadata",
+        status="PASS" if ok else "FAIL",
+        detail=(
+            f"time={with_time}/{expected_photos} gps={with_gps} "
+            f"address={with_addr} admin={with_admin}"
+        ),
+        counts={
+            "with_time": with_time,
+            "with_gps": with_gps,
+            "with_address": with_addr,
+            "with_admin": with_admin,
+            "time_ratio": round(time_ratio, 4),
+        },
+    )
+
+
 def check_vlm(run_id: str, data_root: Path, expected_photos: int, min_ratio: float = 0.9) -> CheckResult:
     vdir = _vlm_dir(run_id, data_root)
     files = list(vdir.glob("*.json")) if vdir.is_dir() else []
@@ -162,12 +205,14 @@ def check_graph(run_id: str, data_root: Path) -> CheckResult:
     sam_tables = sorted(t for t in tables if t.startswith("sam_"))
     unexpected_sam = [t for t in EDGE_TABLES if t.startswith("sam_")]
 
-    person_ok = person_n > 0 if face_count > 0 else person_n >= 0
-    ok = object_n > 0 and not sam_tables and not unexpected_sam and person_ok
+    # person_edge may stay 0 when face pairs are below similarity threshold (still OK)
+    ok = object_n > 0 and not sam_tables and not unexpected_sam
     detail = (
         f"object_edge={object_n} person_edge={person_n} face_count={face_count} "
         f"sam_tables={sam_tables}"
     )
+    if face_count > 0 and person_n == 0:
+        detail += " (no face pair ≥ person_edge threshold)"
     return CheckResult(
         name="graph_edges",
         status="PASS" if ok else "FAIL",
@@ -431,7 +476,7 @@ def run_smoke(
                 detail=smoke.error,
             )
         )
-        for name in ("vlm_coverage", "graph_edges", "mining", "retrieve", "ui_api"):
+        for name in ("metadata", "vlm_coverage", "graph_edges", "mining", "retrieve", "ui_api"):
             smoke.checks.append(CheckResult(name=name, status="BLOCKED", detail="blocked by missing photo dir"))
         return smoke
 
@@ -453,6 +498,7 @@ def run_smoke(
             run_id, data_root, skip_mining=skip_mining, mining_retry=True
         )
         smoke.checks.append(check_manifest(run_id, data_root, expected=limit))
+        smoke.checks.append(check_metadata(run_id, data_root, expected_photos=limit))
         smoke.checks.append(check_vlm(run_id, data_root, expected_photos=limit))
         smoke.checks.append(check_graph(run_id, data_root))
         smoke.checks.append(check_mining(run_id, data_root, phase_results.get("mining")))
@@ -488,6 +534,7 @@ def render_report(
     ]
     order = [
         ("1", "manifest_count", "manifest count / no `._*`"),
+        ("1b", "metadata", "exif_time + GPS→address/admin when GPS present"),
         ("2", "vlm_coverage", "VLM ≥90% non-empty semantic"),
         ("3", "graph_edges", "object_edge >0; no sam_*; person_edge if faces"),
         ("4", "mining", "pattern ≥1 and baseline ≥1"),

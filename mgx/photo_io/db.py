@@ -14,10 +14,26 @@ CREATE TABLE IF NOT EXISTS photos (
     exif_time TEXT,
     address_full TEXT,
     address_nearest_poi TEXT,
+    address_admin_json TEXT,
+    gps_lat TEXT,
+    gps_lon TEXT,
     embedding_json TEXT,
     created_at TEXT DEFAULT (datetime('now'))
 );
 """
+
+_PHOTO_EXTRA_COLUMNS = (
+    ("address_admin_json", "TEXT"),
+    ("gps_lat", "TEXT"),
+    ("gps_lon", "TEXT"),
+)
+
+
+def _ensure_photo_columns(conn: sqlite3.Connection) -> None:
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
+    for name, col_type in _PHOTO_EXTRA_COLUMNS:
+        if name not in cols:
+            conn.execute(f"ALTER TABLE photos ADD COLUMN {name} {col_type}")
 
 FACES_DDL = """
 CREATE TABLE IF NOT EXISTS faces (
@@ -36,6 +52,7 @@ def connect_run_db(run_db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(run_db_path))
     conn.row_factory = sqlite3.Row
     conn.executescript(PHOTOS_DDL + FACES_DDL)
+    _ensure_photo_columns(conn)
     return conn
 
 
@@ -49,18 +66,24 @@ def upsert_photo(
     address_full: str | None,
     address_nearest_poi: str | None,
     embedding_json: str | None,
+    address_admin_json: str | None = None,
+    gps_lat: str | None = None,
+    gps_lon: str | None = None,
 ) -> None:
     conn.execute(
         """
         INSERT INTO photos (
             id, path, jpeg_path, exif_time, address_full,
-            address_nearest_poi, embedding_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            address_nearest_poi, address_admin_json, gps_lat, gps_lon, embedding_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(path) DO UPDATE SET
             jpeg_path=excluded.jpeg_path,
             exif_time=excluded.exif_time,
             address_full=excluded.address_full,
             address_nearest_poi=excluded.address_nearest_poi,
+            address_admin_json=excluded.address_admin_json,
+            gps_lat=excluded.gps_lat,
+            gps_lon=excluded.gps_lon,
             embedding_json=excluded.embedding_json
         """,
         (
@@ -70,6 +93,9 @@ def upsert_photo(
             exif_time,
             address_full,
             address_nearest_poi,
+            address_admin_json,
+            gps_lat,
+            gps_lon,
             embedding_json,
         ),
     )
