@@ -8,7 +8,7 @@ from PIL import Image
 from mgx.photo_io.ingest import ingest_run
 from mgx.photo_io.manifest import create_run, run_dir
 from mgx.pipeline import phases_face_vlm
-from mgx.vlm.extractor import PipelineSemantics
+from mgx.vlm.extractor import EMPTY_SEMANTICS, PipelineSemantics
 
 
 def _setup_run(tmp_path, monkeypatch):
@@ -32,7 +32,7 @@ def test_run_vlm_semantics_writes_cache(tmp_path, monkeypatch):
         lambda path: PipelineSemantics("cap", "act", "t", "loc", ["杯"]),
     )
     out = phases_face_vlm.run_vlm_semantics(run_id, data_root=tmp_path)
-    assert out == {"photo_count": 1, "done": 1}
+    assert out == {"photo_count": 1, "done": 1, "failed": 0}
     f = run_dir(run_id, data_root=tmp_path) / "cache" / "vlm" / "1.json"
     data = json.loads(f.read_text(encoding="utf-8"))
     assert data["caption"] == "cap" and data["objects"] == ["杯"]
@@ -51,3 +51,11 @@ def test_run_face_detect_writes_cache_and_table(tmp_path, monkeypatch):
     rows = conn.execute("SELECT photo_id, score FROM faces").fetchall()
     conn.close()
     assert rows == [(1, 0.9)]
+
+
+def test_run_vlm_semantics_failure_writes_no_cache(tmp_path, monkeypatch):
+    run_id = _setup_run(tmp_path, monkeypatch)
+    monkeypatch.setattr(phases_face_vlm, "extract_for_photo", lambda path: EMPTY_SEMANTICS)
+    out = phases_face_vlm.run_vlm_semantics(run_id, data_root=tmp_path)
+    assert out == {"photo_count": 1, "done": 0, "failed": 1}
+    assert not (run_dir(run_id, data_root=tmp_path) / "cache" / "vlm" / "1.json").exists()

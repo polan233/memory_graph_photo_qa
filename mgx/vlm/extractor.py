@@ -8,6 +8,7 @@ import logging
 import mimetypes
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -54,14 +55,18 @@ def _extract_json(text: str) -> str:
     return stripped[: idx + 1] if idx >= 0 else stripped
 
 
+def _text(value) -> str:
+    return "" if value is None else str(value).strip()
+
+
 def parse_semantics(raw: str) -> PipelineSemantics:
     try:
         data = json.loads(_extract_json(raw))
         return PipelineSemantics(
-            caption=str(data.get("caption", "")).strip(),
-            activity=str(data.get("activity", "")).strip(),
-            fuzzy_time=str(data.get("fuzzy_time", "")).strip(),
-            fuzzy_location=str(data.get("fuzzy_location", "")).strip(),
+            caption=_text(data.get("caption")),
+            activity=_text(data.get("activity")),
+            fuzzy_time=_text(data.get("fuzzy_time")),
+            fuzzy_location=_text(data.get("fuzzy_location")),
             objects=normalize_objects(data.get("objects")),
         )
     except (ValueError, AttributeError):
@@ -74,18 +79,22 @@ def _data_url(path: Path) -> str:
     return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
 
 
-def extract_for_photo(path: Path | str, *, locale: str = "zh") -> PipelineSemantics:
-    """Call the VLM on a local image; returns EMPTY_SEMANTICS on API/parse failure."""
+@lru_cache(maxsize=1)
+def _client():
     from openai import OpenAI
 
-    client = OpenAI(
+    return OpenAI(
         api_key=os.getenv("DASHSCOPE_API_KEY"),
         base_url=os.getenv(
             "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
         ),
     )
+
+
+def extract_for_photo(path: Path | str, *, locale: str = "zh") -> PipelineSemantics:
+    """Call the VLM on a local image; returns EMPTY_SEMANTICS on client/API/parse failure."""
     try:
-        resp = client.chat.completions.create(
+        resp = _client().chat.completions.create(
             model=os.getenv("MGX_VLM_MODEL", "qwen3.7-plus"),
             messages=[{
                 "role": "user",

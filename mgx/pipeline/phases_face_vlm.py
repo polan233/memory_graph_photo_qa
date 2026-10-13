@@ -9,7 +9,7 @@ from mgx.config import CACHE_ROOT_PATH, DATA_ROOT
 from mgx.media.face import detect_faces
 from mgx.photo_io.db import connect_run_db, insert_faces
 from mgx.photo_io.manifest import run_dir
-from mgx.vlm.extractor import extract_for_photo
+from mgx.vlm.extractor import EMPTY_SEMANTICS, extract_for_photo
 
 
 def _cache_dir(run_id: str, sub: str, data_root: Path) -> Path:
@@ -54,10 +54,14 @@ def run_vlm_semantics(run_id: str, *, data_root: Path | None = None) -> dict:
     out_dir = _cache_dir(run_id, "vlm", root)
     conn, rows = _photos(run_id, root)
     conn.close()
+    done = 0
     for row in rows:
         sem = extract_for_photo(_image_path(row))
+        if sem == EMPTY_SEMANTICS:  # failed/empty: no cache file, so a rerun retries
+            continue
+        done += 1
         (out_dir / f"{row['id']}.json").write_text(
             json.dumps({"photo_id": row["id"], **sem._asdict()}, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-    return {"photo_count": len(rows), "done": len(rows)}
+    return {"photo_count": len(rows), "done": done, "failed": len(rows) - done}

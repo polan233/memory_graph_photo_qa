@@ -1,4 +1,4 @@
-from mgx.vlm.extractor import EMPTY_SEMANTICS, normalize_objects, parse_semantics
+from mgx.vlm.extractor import EMPTY_SEMANTICS, _client, extract_for_photo, normalize_objects, parse_semantics
 
 
 def test_normalize_objects():
@@ -21,3 +21,16 @@ def test_parse_semantics_includes_objects():
 def test_parse_semantics_failure_returns_empty():
     assert parse_semantics("not json") == EMPTY_SEMANTICS
     assert EMPTY_SEMANTICS.objects == []
+
+
+def test_parse_semantics_null_fields_are_empty():
+    sem = parse_semantics('{"caption": null, "activity": "a", "objects": null}')
+    assert sem.caption == "" and sem.activity == "a" and sem.objects == []
+
+
+def test_missing_api_key_returns_empty(tmp_path, monkeypatch):
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    _client.cache_clear()
+    img = tmp_path / "a.jpg"
+    img.write_bytes(b"x")
+    assert extract_for_photo(img) == EMPTY_SEMANTICS
