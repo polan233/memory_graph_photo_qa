@@ -88,17 +88,18 @@ def insert_photo_info(conn: sqlite3.Connection, row: dict) -> None:
     )
 
 
-def insert_contexts(conn: sqlite3.Connection, contexts: list[dict], *, stage: str) -> None:
+def insert_contexts(conn: sqlite3.Connection, contexts: list[dict]) -> None:
     for ctx in contexts:
         conn.execute(
             """
             INSERT INTO composite_contexts (
                 stage, window_index, event_name, event_description, memory_ids_json,
                 start_date, end_date, location, fuzzy_time, fuzzy_location, is_multi_days, importance
-            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                stage,
+                ctx.get("_stage") or "window",
+                ctx.get("_window_index"),
                 ctx.get("event_name"),
                 ctx.get("event_description"),
                 json.dumps(_memory_ids(ctx.get("memory_ids")), ensure_ascii=False),
@@ -113,7 +114,7 @@ def insert_contexts(conn: sqlite3.Connection, contexts: list[dict], *, stage: st
         )
 
 
-def insert_knowledge(conn: sqlite3.Connection, items: list[dict], *, stage: str, run_id: str) -> None:
+def insert_knowledge(conn: sqlite3.Connection, items: list[dict], *, run_id: str) -> None:
     rows = [(str(item.get("knowledge") or ""), item) for item in items]
     rows = [(text, item) for text, item in rows if text]
     titles = [text[:80] for text, _ in rows]
@@ -124,7 +125,12 @@ def insert_knowledge(conn: sqlite3.Connection, items: list[dict], *, stage: str,
         title_vecs = summary_vecs = [None] * len(rows)
     now = datetime.now(timezone.utc).isoformat()
     for (text, item), title, tv, sv in zip(rows, titles, title_vecs, summary_vecs):
-        payload = {"stage": stage, "memory_ids": _memory_ids(item.get("memory_ids")), "knowledge": text}
+        payload = {
+            "stage": item.get("_stage") or "window",
+            "window_index": item.get("_window_index"),
+            "memory_ids": _memory_ids(item.get("memory_ids")),
+            "knowledge": text,
+        }
         conn.execute(
             "INSERT INTO akb_knowledge VALUES (?, 'omniquery', ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
             (

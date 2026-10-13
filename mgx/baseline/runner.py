@@ -59,18 +59,9 @@ def run_omniquery_baseline(
 
     context_count = knowledge_count = 0
     if not info_only:
-        merged = False
-
-        def tracked_text(prompt):
-            nonlocal merged
-            response = invoke_text(prompt)
-            merged = merged or bool((response.get("json") or {}).get("can_merge"))
-            return response
-
-        result = extract_topics(sort_memories(memories), invoke=tracked_text)
-        stage = "merged" if merged else "window"
-        insert_contexts(conn, result["composite_contexts"], stage=stage)
-        insert_knowledge(conn, result["knowledge"], stage=stage, run_id=run_id)
+        result = extract_topics(sort_memories(memories), invoke=invoke_text)
+        insert_contexts(conn, result["composite_contexts"])
+        insert_knowledge(conn, result["knowledge"], run_id=run_id)
         conn.commit()
         context_count = len(result["composite_contexts"])
         knowledge_count = len(result["knowledge"])

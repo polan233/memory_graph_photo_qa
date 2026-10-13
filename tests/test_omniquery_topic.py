@@ -36,7 +36,9 @@ def test_merge_replaces_group_only_when_can_merge_and_fewer_items():
     config = TopicExtractorConfig(window_size=7, step=2, enable_merge=True, merge_size=4, merge_step=2, merge_max_iterations=100)
     out = extract_topics(_memories(), invoke=invoke, config=config)
     assert [c["event_name"] for c in out["composite_contexts"]] == ["合并"]
+    assert all(c["_stage"] == "merged" and "_window_index" not in c for c in out["composite_contexts"])
     assert len(out["knowledge"]) == 4
+    assert all(item["_stage"] == "window" for item in out["knowledge"])
 
 
 def test_config_defaults_and_env_override(monkeypatch):

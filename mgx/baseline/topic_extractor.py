@@ -42,6 +42,23 @@ def _prepare_merge_nodes(window_map: Dict[int, List[Dict[str, Any]]]) -> List[Di
     return nodes
 
 
+_INTERNAL_KEYS = ("_stage", "_window_index")
+
+
+def _omit_internal(item: Dict[str, Any]) -> Dict[str, Any]:
+    return {key: value for key, value in item.items() if key not in _INTERNAL_KEYS}
+
+
+def _stamp_window(items: List[Dict[str, Any]], window_index: int) -> List[Dict[str, Any]]:
+    stamped = []
+    for item in items:
+        row = dict(item)
+        row["_stage"] = "window"
+        row["_window_index"] = window_index
+        stamped.append(row)
+    return stamped
+
+
 def _flatten_merge_nodes(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     if not nodes:
         return []
@@ -141,14 +158,21 @@ def _llm_merge(invoke, prompt_fn, result_key: str):
     def merge(items: List[Dict[str, Any]]) -> Tuple[bool, List[Dict[str, Any]]]:
         if len(items) < 2:
             return False, items
-        result = invoke(prompt_fn(items)).get("json") or {}
+        result = invoke(prompt_fn([_omit_internal(item) for item in items])).get("json") or {}
         merged = result.get(result_key, items)
         if not isinstance(merged, list):
             return False, items
+        can_merge = bool(result.get("can_merge", False))
+        prepared: List[Dict[str, Any]] = []
         for item in merged:
-            ids = item.get("memory_ids", [])
-            item["memory_ids"] = [ids] if isinstance(ids, str) else ids if isinstance(ids, list) else []
-        return bool(result.get("can_merge", False)), merged
+            row = dict(item) if can_merge else item
+            ids = row.get("memory_ids", [])
+            row["memory_ids"] = [ids] if isinstance(ids, str) else ids if isinstance(ids, list) else []
+            if can_merge:
+                row["_stage"] = "merged"
+                row.pop("_window_index", None)
+            prepared.append(row)
+        return can_merge, prepared
 
     return merge
 
@@ -163,7 +187,7 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
     context_windows: Dict[int, List[Dict[str, Any]]] = {}
     for idx, (_, window) in enumerate(windows, start=1):
         result = invoke(get_composite_context_prompt(window)).get("json") or {}
-        context_windows[idx] = result.get("composite_contexts") or []
+        context_windows[idx] = _stamp_window(result.get("composite_contexts") or [], idx)
     contexts = _merge_window_items(
         context_windows,
         config,
@@ -178,9 +202,9 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
             ids = ctx.get("memory_ids", [])
             ids = [ids] if isinstance(ids, str) else ids
             if any(mid in window_ids for mid in ids):
-                window_contexts.append(ctx)
+                window_contexts.append(_omit_internal(ctx))
         result = invoke(get_semantic_knowledge_prompt(window, window_contexts)).get("json") or {}
-        knowledge_windows[idx] = result.get("knowledge") or []
+        knowledge_windows[idx] = _stamp_window(result.get("knowledge") or [], idx)
     knowledge = _merge_window_items(
         knowledge_windows,
         config,

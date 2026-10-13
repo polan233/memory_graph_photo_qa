@@ -49,7 +49,7 @@ def test_runner_writes_report_without_graph(tmp_path: Path):
     row = conn.execute(
         "SELECT exif_time, caption, memory_id, people, note, text_blocks, address_nearest_poi FROM photo_info WHERE photo_id=1"
     ).fetchone()
-    contexts = conn.execute("SELECT COUNT(*) FROM composite_contexts").fetchone()[0]
+    contexts = conn.execute("SELECT stage, window_index FROM composite_contexts").fetchall()
     knowledge = conn.execute(
         "SELECT knowledge_type, title, summary, knowledge_json, source_run_id FROM akb_knowledge"
     ).fetchall()
@@ -59,10 +59,13 @@ def test_runner_writes_report_without_graph(tmp_path: Path):
     assert row[2:5] == ("1", "", "")
     assert json.loads(row[5]) == ["牌"]
     assert row[6] == "附中"
-    assert contexts >= 1
+    assert len(contexts) >= 1
+    assert contexts[0] == ("window", 1)
     assert knowledge[0][0] == "omniquery"
     assert knowledge[0][2] == "常在校园走路"
-    assert json.loads(knowledge[0][3])["memory_ids"] == ["1"]
+    knowledge_payload = json.loads(knowledge[0][3])
+    assert knowledge_payload["memory_ids"] == ["1"]
+    assert knowledge_payload["stage"] == "window"
     assert knowledge[0][4] == run_id
     assert len(calls) == 7
     assert calls[0] == str(photo.resolve())
