@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mgx"
+version = "0.1.0"
+description = "Memory graph experiment pipeline"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "python-dotenv>=1.0",
+    "Pillow>=11.0",
+    "pillow-heif>=1.0",
+    "ExifRead>=3.0",
+    "reverse-geocode>=1.6",
+    "dashscope>=1.25",
+    "numpy>=2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mgx*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

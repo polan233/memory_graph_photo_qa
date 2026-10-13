@@ -1,0 +1,8 @@
+.env
+data/runs/*/
+__pycache__/
+.pytest_cache/
+*.db
+outputs/
+*.egg-info/
+.venv/
