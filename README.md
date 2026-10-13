@@ -19,6 +19,19 @@ python scripts/ingest_photos.py --photo-dir "/Volumes/Dockcase 2t/long-photo" --
 
 Runs are stored under `data/runs/<run_id>/` (override with `MGX_DATA_ROOT`).
 
+## Knowledge mining
+
+```bash
+python scripts/build_graph.py --run-id <run_id>
+python scripts/run_mining.py --run-id <run_id>
+```
+
+Order: consolidation (face / VLM text objects / text alias) → triple pattern mining
+(Stable → Contextual → Evolving → PatternConsolidation, `knowledge_type='pattern'` with
+`knowledge_json.source`) → baseline sliding-window mining (`knowledge_type='baseline'`; failure does
+not block triple). Needs `DASHSCOPE_API_KEY`, `ANTHROPIC_*` in `.env`, and the `claude` CLI on PATH.
+Report: `data/runs/<run_id>/reports/mining.json`.
+
 ## Tests
 
 ```bash

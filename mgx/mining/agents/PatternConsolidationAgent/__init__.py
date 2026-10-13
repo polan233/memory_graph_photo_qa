@@ -1,0 +1,1 @@
+from mgx.mining.agents.PatternConsolidationAgent.agent import PatternConsolidationAgent, merge_patterns

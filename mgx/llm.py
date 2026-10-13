@@ -1,0 +1,111 @@
+"""Minimal DashScope (OpenAI-compatible) text/VL engine with JSON-output helper."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from typing import Any, Dict, List, Optional, Sequence, Union
+
+_JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
+
+
+class NonRetryableModelError(RuntimeError):
+    """Model error that should not be retried (e.g. content filter)."""
+
+
+def _is_content_filter_error(err: Exception) -> bool:
+    msg = str(err).lower()
+    return "data_inspection_failed" in msg or "inappropriate content" in msg or "content filter" in msg
+
+
+class QwenEngine:
+    def __init__(self, model_name: str = "qwen3-max"):
+        from openai import OpenAI
+
+        self.model_name = model_name
+        self.client = OpenAI(
+            api_key=os.environ["DASHSCOPE_API_KEY"],
+            base_url=os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+        )
+
+    def generate(self, text: str, image: Union[str, Sequence[str], None] = None, temperature: float = 0.3) -> str:
+        if image:
+            content: Any = [{"type": "text", "text": text}] + [
+                {"type": "image_url", "image_url": {"url": url}}
+                for url in ([image] if isinstance(image, str) else image)
+            ]
+        else:
+            content = text
+        resp = self.client.chat.completions.create(
+            model=self.model_name,
+            messages=[{"role": "user", "content": content}],
+            temperature=temperature,
+        )
+        return resp.choices[0].message.content or ""
+
+
+def _first_json_block(text: str) -> str:
+    for opener, closer in (("[", "]"), ("{", "}")):
+        start = text.find(opener)
+        while start != -1:
+            depth = 0
+            for i in range(start, len(text)):
+                if text[i] == opener:
+                    depth += 1
+                elif text[i] == closer:
+                    depth -= 1
+                    if depth == 0:
+                        return text[start : i + 1]
+            start = text.find(opener, start + 1)
+    return ""
+
+
+def _json_candidates(text: str) -> List[str]:
+    out = [m.group(1).strip() for m in _JSON_BLOCK_RE.finditer(text)]
+    out.append(text.strip())
+    block = _first_json_block(text)
+    if block:
+        out.append(block)
+    return list(dict.fromkeys(c for c in out if c))
+
+
+def _parse_json(text: str) -> Optional[Any]:
+    for candidate in _json_candidates(text):
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+def invoke_engine_json(
+    engine: QwenEngine,
+    prompt_text: str,
+    *,
+    image: Union[str, Sequence[str], None] = None,
+    max_retries: int = 3,
+    retry_delay: float = 1.0,
+    output_language: str = "zh",
+) -> Dict[str, Any]:
+    """Call the engine and parse a JSON payload; returns `{"json": obj_or_None, "raw": text}`."""
+    suffix = "请使用中文输出。" if output_language == "zh" else "Respond in English."
+    full_prompt = f"{prompt_text}\n\n{suffix}"
+    raw = ""
+    for attempt in range(max_retries):
+        try:
+            raw = engine.generate(full_prompt, image=image)
+        except Exception as exc:
+            if _is_content_filter_error(exc):
+                raise NonRetryableModelError(str(exc)) from exc
+            if attempt == max_retries - 1:
+                raise RuntimeError(f"model call failed after {max_retries} retries: {exc}") from exc
+            time.sleep(retry_delay)
+            continue
+        parsed = _parse_json(raw)
+        if parsed is not None:
+            return {"json": parsed, "raw": raw}
+        if attempt < max_retries - 1:
+            time.sleep(retry_delay)
+    return {"json": None, "raw": raw[:20000]}

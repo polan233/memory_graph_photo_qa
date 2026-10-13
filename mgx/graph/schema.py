@@ -103,12 +103,91 @@ CREATE INDEX IF NOT EXISTS idx_context_text_units_photo_id ON context_text_units
 CREATE INDEX IF NOT EXISTS idx_context_text_units_text_hash ON context_text_units(text_hash);
 """
 
+_CONTEXT_TEXT_EMBEDDINGS_DDL = """
+CREATE TABLE IF NOT EXISTS context_text_embeddings (
+    text_hash TEXT NOT NULL,
+    model TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (text_hash, model)
+);
+"""
+
+# Face units only (no SAM slices); synced from run.db before consolidation.
+_CONTEXT_VISUAL_UNITS_DDL = """
+CREATE TABLE IF NOT EXISTS context_visual_units (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    node_id INTEGER NOT NULL,
+    photo_id INTEGER,
+    unit_type TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    image_url TEXT,
+    bbox_json TEXT,
+    payload_json TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_context_visual_units_node_id ON context_visual_units(node_id);
+CREATE INDEX IF NOT EXISTS idx_context_visual_units_source_id ON context_visual_units(source_id);
+
+CREATE TABLE IF NOT EXISTS context_visual_embeddings (
+    visual_unit_id INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (visual_unit_id, model),
+    FOREIGN KEY (visual_unit_id) REFERENCES context_visual_units(id) ON DELETE CASCADE
+);
+"""
+
+_MINING_DDL = """
+CREATE TABLE IF NOT EXISTS consolidated_entities (
+    id TEXT PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    canonical_label TEXT,
+    entity_kind TEXT,
+    source_ids_json TEXT NOT NULL,
+    extra_json TEXT,
+    confidence REAL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ce_type ON consolidated_entities(entity_type);
+CREATE INDEX IF NOT EXISTS idx_ce_kind ON consolidated_entities(entity_kind);
+
+CREATE TABLE IF NOT EXISTS akb_knowledge (
+    id TEXT PRIMARY KEY,
+    knowledge_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    knowledge_json TEXT NOT NULL,
+    confidence REAL,
+    source_run_id TEXT,
+    title_embedding_json TEXT,
+    summary_embedding_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ak_knowledge_type ON akb_knowledge(knowledge_type);
+
+CREATE TABLE IF NOT EXISTS akb_knowledge_entities (
+    knowledge_id TEXT NOT NULL,
+    consolidated_entity_id TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    PRIMARY KEY (knowledge_id, consolidated_entity_id),
+    FOREIGN KEY (knowledge_id) REFERENCES akb_knowledge(id) ON DELETE CASCADE
+);
+"""
+
 GRAPH_DDL = "\n".join(
     [
         _NODES_DDL,
         *[_edge_table_sql(name) for name in GENERIC_EDGE_TABLES],
         _PERSON_EDGE_DDL,
         _CONTEXT_TEXT_UNITS_DDL,
+        _CONTEXT_TEXT_EMBEDDINGS_DDL,
+        _CONTEXT_VISUAL_UNITS_DDL,
+        _MINING_DDL,
     ]
 )
 

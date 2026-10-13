@@ -1,0 +1,87 @@
+import json
+import sqlite3
+
+import pytest
+
+from mgx.graph.schema import connect_graph_db
+
+ORCH = "mgx.mining.orchestrator"
+
+
+def _insert_knowledge(db_path, k_id, knowledge_type, source):
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO akb_knowledge (id, knowledge_type, title, summary, knowledge_json, created_at)"
+        " VALUES (?, ?, 't', 's', ?, datetime('now'))",
+        (k_id, knowledge_type, json.dumps({"source": source})),
+    )
+    conn.commit()
+    conn.close()
+
+
+@pytest.fixture
+def tmp_graph(tmp_path):
+    path = tmp_path / "graph.db"
+    connect_graph_db(path).close()
+    return path
+
+
+def test_graph_schema_has_mining_tables(tmp_graph):
+    conn = sqlite3.connect(str(tmp_graph))
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    conn.close()
+    assert {"consolidated_entities", "akb_knowledge", "akb_knowledge_entities",
+            "context_visual_units", "context_text_embeddings"} <= tables
+
+
+def test_run_mining_calls_consolidation_triple_then_baseline(monkeypatch, tmp_graph):
+    order = []
+
+    def fake_triple(path):
+        order.append("t")
+        _insert_knowledge(path, "sp_1", "pattern", "stable")
+        return {"results": {"stable": {}}}
+
+    def fake_baseline(conn, **kwargs):
+        order.append("b")
+        assert kwargs["run_id"] == "fake"
+        conn.execute(
+            "INSERT INTO akb_knowledge (id, knowledge_type, title, summary, knowledge_json, created_at)"
+            " VALUES ('bl_1', 'baseline', 't', 's', '{\"photo_ids\": [1]}', datetime('now'))"
+        )
+        conn.commit()
+        return {"windows": 1}
+
+    monkeypatch.setattr(f"{ORCH}.run_full_consolidation", lambda c: order.append("c") or {})
+    monkeypatch.setattr(f"{ORCH}.run_triple_pattern_mining", fake_triple)
+    monkeypatch.setattr(f"{ORCH}.run_baseline_knowledge_mining", fake_baseline)
+    from mgx.mining.orchestrator import run_mining
+
+    result = run_mining("fake", graph_db_path=tmp_graph)
+
+    assert order == ["c", "t", "b"]
+    assert result["triple"] == {"results": {"stable": {}}}
+    assert result["baseline"] == {"windows": 1}
+    assert result["pattern_count"] == 1
+    assert result["baseline_count"] == 1
+
+
+def test_baseline_failure_does_not_block_triple(monkeypatch, tmp_graph):
+    def fake_triple(path):
+        _insert_knowledge(path, "cp_1", "pattern", "contextual")
+        return {"ok": True}
+
+    def boom(*a, **k):
+        raise RuntimeError("baseline down")
+
+    monkeypatch.setattr(f"{ORCH}.run_full_consolidation", lambda c: {})
+    monkeypatch.setattr(f"{ORCH}.run_triple_pattern_mining", fake_triple)
+    monkeypatch.setattr(f"{ORCH}.run_baseline_knowledge_mining", boom)
+    from mgx.mining.orchestrator import run_mining
+
+    result = run_mining("fake", graph_db_path=tmp_graph)
+
+    assert result["triple"] == {"ok": True}
+    assert result["pattern_count"] == 1
+    assert result["baseline_count"] == 0
+    assert "baseline down" in result["baseline"]["error"]

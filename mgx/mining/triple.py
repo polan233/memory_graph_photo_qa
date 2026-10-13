@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import logging
+import sqlite3
+from typing import Any
+
+from mgx.mining.agents.ContextualPatternMiningAgent.per_seed_agent import run_per_seed_phase
+from mgx.mining.agents.ContextualPatternMiningAgent.synthesis_agent import ContextualSynthesisAgent
+from mgx.mining.agents.EvolvingPatternMiningAgent.consolidation_agent import ConsolidationAgent as EvoConsolidationAgent
+from mgx.mining.agents.EvolvingPatternMiningAgent.sweep_runner import run_sweep
+from mgx.mining.agents.PatternConsolidationAgent.agent import PatternConsolidationAgent
+from mgx.mining.agents.StablePatternMiningAgent.stable_pattern_mining_agent import StablePatternMiningAgent
+
+logger = logging.getLogger(__name__)
+
+
+def _collect_patterns(graph_conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """读取本轮 agent 写入的最新 patterns (created_at 最近 60 秒内)。"""
+    rows = graph_conn.execute(
+        "SELECT title, summary, knowledge_json, confidence FROM akb_knowledge "
+        "WHERE knowledge_type='pattern' "
+        "AND created_at >= datetime('now', '-60 seconds')"
+    ).fetchall()
+    return [
+        {
+            "title": r[0],
+            "summary": r[1],
+            "knowledge_json": __import__("json").loads(r[2]) if isinstance(r[2], str) else r[2],
+            "confidence": float(r[3]) if r[3] is not None else 0.5,
+        }
+        for r in rows
+    ]
+
+
+def run_triple_pattern_mining(graph_db_path: str) -> dict[str, Any]:
+    results = {"stable": None, "contextual": None, "evolving": None}
+    new_patterns: list[dict[str, Any]] = []
+
+    # 1. Stable
+    try:
+        results["stable"] = StablePatternMiningAgent(graph_db_path, verbose=False).run()
+    except Exception:
+        logger.exception("stable pattern mining failed")
+
+    # 2. Contextual
+    try:
+        import asyncio
+
+        raw_findings = asyncio.run(run_per_seed_phase(graph_db_path, max_concurrency=5, verbose=False))
+        results["contextual"] = ContextualSynthesisAgent(graph_db_path, raw_findings, verbose=False).run()
+    except Exception:
+        logger.exception("contextual pattern mining failed")
+
+    # 3. Evolving
+    try:
+        import asyncio
+
+        asyncio.run(run_sweep(graph_db_path, min_photos=3, max_pairs_per_batch=5, verbose=False))
+        EvoConsolidationAgent(graph_db_path, verbose=False).run()
+        results["evolving"] = {"patterns_output": "sweep_complete"}
+    except Exception:
+        logger.exception("evolving pattern mining failed")
+
+    # 4. Consolidation
+    try:
+        from mgx.graph.schema import connect_graph_db
+
+        with connect_graph_db(graph_db_path) as graph_conn:
+            graph_conn.row_factory = sqlite3.Row
+            new_patterns = _collect_patterns(graph_conn)
+            cons = PatternConsolidationAgent(graph_db_path)
+            stats = cons.merge(new_patterns)
+    except Exception:
+        logger.exception("pattern consolidation failed")
+        stats = {"merged": 0, "new": 0, "superseded": 0, "kept": 0}
+
+    return {"results": results, "consolidation": stats}
