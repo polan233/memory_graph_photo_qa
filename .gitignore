@@ -3,6 +3,7 @@ data/runs/*/
 __pycache__/
 .pytest_cache/
 *.db
-outputs/
+outputs/*
+!outputs/acceptance_*.md
 *.egg-info/
 .venv/
