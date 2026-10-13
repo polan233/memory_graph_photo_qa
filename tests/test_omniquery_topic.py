@@ -11,7 +11,7 @@ def test_extract_topics_calls_one_composite_window_per_slice():
     def invoke(prompt):
         prompts.append(prompt)
         if len(prompts) <= 4:
-            return {"json": {"composite_contexts": [{"event_name": "毕业", "memory_ids": ["1"]}]}}
+            return {"json": {"composite_contexts": [{"event_name": f"毕业{len(prompts)}", "memory_ids": ["1"]}]}}
         return {"json": {"knowledge": [{"knowledge": "毕业", "memory_ids": ["1"]}]}}
 
     config = TopicExtractorConfig(window_size=7, step=2, enable_merge=False, merge_size=4, merge_step=2, merge_max_iterations=100)
@@ -51,3 +51,38 @@ def test_config_defaults_and_env_override(monkeypatch):
     monkeypatch.setenv("ENABLE_MERGE", "false")
     cfg = TopicExtractorConfig()
     assert cfg.window_size == 5 and cfg.enable_merge is False
+
+
+def test_composite_contexts_deduped_by_name_dates_location_even_without_merge():
+    def invoke(prompt):
+        if "<composite_contexts>" in prompt:
+            return {"json": {"knowledge": [{"knowledge": "k", "memory_ids": ["1"]}]}}
+        ctx = {"event_name": " 毕业 ", "start_date": "2022-01-01", "end_date": "2022-01-02", "location": "校园", "memory_ids": ["1"]}
+        return {"json": {"composite_contexts": [ctx]}}
+
+    config = TopicExtractorConfig(window_size=7, step=2, enable_merge=False)
+    out = extract_topics(_memories(), invoke=invoke, config=config)
+    assert len(out["composite_contexts"]) == 1
+    assert len(out["knowledge"]) == 4
+
+
+def test_fuzzy_backfill_from_window_memories_keeps_model_values():
+    memories = _memories(3)
+    memories[0].update(fuzzy_time="白天", fuzzy_location="校园")
+    memories[1].update(fuzzy_time="白天", fuzzy_location="操场")
+    memories[2].update(fuzzy_time="夜晚", fuzzy_location="宿舍")
+
+    def invoke(prompt):
+        if "<composite_contexts>" in prompt:
+            return {"json": {"knowledge": []}}
+        return {"json": {"composite_contexts": [
+            {"event_name": "a", "memory_ids": ["1", "2"]},
+            {"event_name": "b", "memory_ids": "3", "fuzzy_time": "模型时间", "fuzzy_location": ""},
+            {"event_name": "c", "memory_ids": ["9"]},
+        ]}}
+
+    config = TopicExtractorConfig(window_size=7, step=7, enable_merge=False)
+    a, b, c = extract_topics(memories, invoke=invoke, config=config)["composite_contexts"]
+    assert (a["fuzzy_time"], a["fuzzy_location"]) == ("白天", "校园; 操场")
+    assert (b["fuzzy_time"], b["fuzzy_location"]) == ("模型时间", "宿舍")
+    assert not c.get("fuzzy_time") and not c.get("fuzzy_location")

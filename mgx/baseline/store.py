@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -88,6 +89,14 @@ def insert_photo_info(conn: sqlite3.Connection, row: dict) -> None:
     )
 
 
+def _multi_days(value) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return int(value.strip().lower() in ("true", "1", "yes"))
+    return int(value)
+
+
 def insert_contexts(conn: sqlite3.Connection, contexts: list[dict]) -> None:
     for ctx in contexts:
         conn.execute(
@@ -108,7 +117,7 @@ def insert_contexts(conn: sqlite3.Connection, contexts: list[dict]) -> None:
                 ctx.get("location"),
                 ctx.get("fuzzy_time"),
                 ctx.get("fuzzy_location"),
-                int(bool(ctx.get("is_multi_days"))),
+                _multi_days(ctx.get("is_multi_days")),
                 ctx.get("importance"),
             ),
         )
@@ -119,7 +128,7 @@ def insert_knowledge(conn: sqlite3.Connection, items: list[dict], *, run_id: str
     rows = [(text, item) for text, item in rows if text]
     titles = [text[:80] for text, _ in rows]
     summaries = [text for text, _ in rows]
-    if rows and skip_embedding():
+    if rows and (skip_embedding() or os.getenv("DASHSCOPE_API_KEY")):
         title_vecs, summary_vecs = embed_texts(titles), embed_texts(summaries)
     else:
         title_vecs = summary_vecs = [None] * len(rows)

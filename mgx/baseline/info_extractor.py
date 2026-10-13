@@ -33,7 +33,7 @@ def extract_photo_info(image_path: str, *, invoke) -> dict:
 
     objects_value = _payload(invoke(EXTRACT_OBJECTS_PROMPT, image_path, image_model)).get("objects")
     if isinstance(objects_value, list):
-        objects_value = "\n".join(objects_value)
+        objects_value = "\n".join(obj for obj in objects_value if isinstance(obj, str))
 
     environment = _payload(invoke(EXTRACT_ENVIRONMENT_PROMPT, image_path, image_model)).get("environment")
     activity = _payload(invoke(EXTRACT_ACTIVITY_PROMPT, image_path, image_model)).get("activity")

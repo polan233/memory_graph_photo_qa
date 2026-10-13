@@ -69,3 +69,10 @@ def test_extract_photo_info_fills_missing_json_fields():
         "fuzzy_time": "",
         "fuzzy_location": "",
     }
+
+
+def test_objects_join_keeps_only_strings():
+    def invoke(prompt, image, model_name):
+        return {"json": {"objects": ["树", None, 3, "花"]}} if prompt == EXTRACT_OBJECTS_PROMPT else {"json": {}}
+
+    assert extract_photo_info("/tmp/a.jpg", invoke=invoke)["objects"] == "树\n花"

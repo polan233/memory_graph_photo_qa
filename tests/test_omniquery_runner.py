@@ -2,9 +2,17 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from mgx.baseline.runner import run_omniquery_baseline
 from mgx.photo_io.db import connect_run_db, upsert_photo
 from mgx.photo_io.manifest import create_run
+
+
+@pytest.fixture(autouse=True)
+def _no_live_embedding(monkeypatch):
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    monkeypatch.delenv("MGX_SKIP_EMBEDDING", raising=False)
 
 
 def _make_run(tmp_path: Path, jpeg_path: str | None = "same") -> tuple[str, Path]:
@@ -124,3 +132,83 @@ def test_runner_limit_extracts_first_photo_only_and_skips_text(tmp_path: Path):
     assert result["photo_count"] == 1
     assert ids == [1]
     assert len(calls) == 7
+
+
+def test_runner_stores_real_embedding_when_api_key_set(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "dummy")
+    monkeypatch.setattr("mgx.baseline.store.embed_texts", lambda texts: [[0.5, 0.25] for _ in texts])
+    run_id, _ = _make_run(tmp_path)
+    invoke_info, invoke_text = _stubs([])
+
+    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_info=invoke_info, invoke_text=invoke_text)
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    title_vec, summary_vec = conn.execute("SELECT title_embedding_json, summary_embedding_json FROM akb_knowledge").fetchone()
+    conn.close()
+    assert json.loads(title_vec) == [0.5, 0.25]
+    assert json.loads(summary_vec) == [0.5, 0.25]
+
+
+def test_runner_leaves_embedding_null_without_key_or_skip(tmp_path: Path):
+    run_id, _ = _make_run(tmp_path)
+    invoke_info, invoke_text = _stubs([])
+
+    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_info=invoke_info, invoke_text=invoke_text)
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    vecs = conn.execute("SELECT title_embedding_json, summary_embedding_json FROM akb_knowledge").fetchone()
+    conn.close()
+    assert vecs == (None, None)
+
+
+def test_runner_uses_seeded_info_cache_without_invoking(tmp_path: Path):
+    run_id, _ = _make_run(tmp_path)
+    cache = tmp_path / "runs" / run_id / "cache" / "omniquery_info"
+    cache.mkdir(parents=True)
+    (cache / "1.json").write_text(json.dumps({"caption": "缓存标题", "text_blocks": []}, ensure_ascii=False), encoding="utf-8")
+
+    def invoke_info(prompt, image, model_name):
+        raise AssertionError("invoke_info must not be called on cache hit")
+
+    run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_info=invoke_info)
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    caption = conn.execute("SELECT caption FROM photo_info WHERE photo_id=1").fetchone()[0]
+    conn.close()
+    assert caption == "缓存标题"
+
+
+def test_runner_commits_first_photo_when_second_fails_and_keeps_cache(tmp_path: Path):
+    run_id, _ = _make_run(tmp_path)
+    second = tmp_path / "b.jpg"
+    second.write_bytes(b"jpeg")
+    conn = connect_run_db(tmp_path / "runs" / run_id / "run.db")
+    upsert_photo(conn, photo_id=2, path=str(second), jpeg_path=str(second), exif_time=None, address_full=None, address_nearest_poi=None, embedding_json=None)
+    conn.commit()
+    conn.close()
+    invoke_ok, _ = _stubs([])
+
+    def invoke_info(prompt, image, model_name):
+        if image == str(second):
+            raise RuntimeError("boom")
+        return invoke_ok(prompt, image, model_name)
+
+    with pytest.raises(RuntimeError):
+        run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_info=invoke_info)
+    base = tmp_path / "runs" / run_id
+    conn = sqlite3.connect(base / "baseline.db")
+    ids = [r[0] for r in conn.execute("SELECT photo_id FROM photo_info")]
+    conn.close()
+    assert ids == [1]
+    assert (base / "cache" / "omniquery_info" / "1.json").exists()
+
+    run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_info=lambda *a: invoke_ok(*a))
+    assert (base / "cache" / "omniquery_info" / "2.json").exists()
+
+
+def test_is_multi_days_null_string_and_bool_mapping():
+    from mgx.baseline.store import BASELINE_DDL, insert_contexts
+
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(BASELINE_DDL)
+    values = [None, "True", "1", "YES", "false", "no", True, False]
+    insert_contexts(conn, [{"event_name": str(i), "is_multi_days": v} for i, v in enumerate(values)] + [{"event_name": "missing"}])
+    got = [r[0] for r in conn.execute("SELECT is_multi_days FROM composite_contexts ORDER BY id")]
+    assert got == [None, 1, 1, 1, 0, 0, 1, 0, None]

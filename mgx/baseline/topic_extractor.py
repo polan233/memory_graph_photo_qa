@@ -59,6 +59,30 @@ def _stamp_window(items: List[Dict[str, Any]], window_index: int) -> List[Dict[s
     return stamped
 
 
+def _backfill_fuzzy(contexts: List[Dict[str, Any]], window: List[Dict[str, Any]]) -> None:
+    mem_map = {m.get("memory_id", ""): m for m in window}
+    for ctx in contexts:
+        ids = ctx.get("memory_ids", [])
+        ids = [ids] if isinstance(ids, str) else ids if isinstance(ids, list) else []
+        for key in ("fuzzy_time", "fuzzy_location"):
+            values = [mem_map.get(mid, {}).get(key, "") for mid in ids]
+            values = [v for v in values if v]
+            if values and not ctx.get(key):
+                ctx[key] = "; ".join(dict.fromkeys(values))
+
+
+def _dedupe_composite_contexts(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    seen = set()
+    result: List[Dict[str, Any]] = []
+    for item in items:
+        key = tuple((item.get(name) or "").strip() for name in ("event_name", "start_date", "end_date", "location"))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(item)
+    return result
+
+
 def _flatten_merge_nodes(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     if not nodes:
         return []
@@ -187,11 +211,15 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
     context_windows: Dict[int, List[Dict[str, Any]]] = {}
     for idx, (_, window) in enumerate(windows, start=1):
         result = invoke(get_composite_context_prompt(window)).get("json") or {}
-        context_windows[idx] = _stamp_window(result.get("composite_contexts") or [], idx)
-    contexts = _merge_window_items(
-        context_windows,
-        config,
-        _llm_merge(invoke, get_composite_contexts_merge_prompt, "merged_contexts"),
+        window_contexts = result.get("composite_contexts") or []
+        _backfill_fuzzy(window_contexts, window)
+        context_windows[idx] = _stamp_window(window_contexts, idx)
+    contexts = _dedupe_composite_contexts(
+        _merge_window_items(
+            context_windows,
+            config,
+            _llm_merge(invoke, get_composite_contexts_merge_prompt, "merged_contexts"),
+        )
     )
 
     knowledge_windows: Dict[int, List[Dict[str, Any]]] = {}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from mgx.baseline.info_extractor import extract_photo_info
@@ -15,6 +16,15 @@ from mgx.baseline.store import (
 from mgx.baseline.topic_extractor import extract_topics
 from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import load_manifest, run_dir
+
+
+def _photo_info(cache_dir: Path, photo_id: int, jpeg_path: str, invoke_info) -> dict:
+    cache_file = cache_dir / f"{photo_id}.json"
+    if cache_file.exists():
+        return json.loads(cache_file.read_text(encoding="utf-8"))
+    info = extract_photo_info(jpeg_path, invoke=invoke_info)
+    cache_file.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    return info
 
 
 def run_omniquery_baseline(
@@ -36,11 +46,14 @@ def run_omniquery_baseline(
     db_path.unlink(missing_ok=True)
     conn = connect_baseline_db(db_path)
 
+    cache_dir = base / "cache" / "omniquery_info"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
     memories = []
     for photo in photos:
         photo_id = photo["id"]
         jpeg_path = photo["jpeg_path"] or manifest_paths[photo_id]
-        info = extract_photo_info(jpeg_path, invoke=invoke_info)
+        info = _photo_info(cache_dir, photo_id, jpeg_path, invoke_info)
         insert_photo_info(
             conn,
             {
@@ -53,10 +66,10 @@ def run_omniquery_baseline(
                 **info,
             },
         )
+        conn.commit()
         memories.append(
             info_to_memory(info, photo_id=photo_id, exif_time=photo["exif_time"], address_full=photo["address_full"])
         )
-    conn.commit()
 
     context_count = knowledge_count = 0
     if not info_only:
