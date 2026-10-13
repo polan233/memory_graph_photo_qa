@@ -1,0 +1,141 @@
+"""baseline.db schema and row writers (OmniQuery report; never touches graph.db)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from mgx.graph.common import embed_texts, skip_embedding
+
+BASELINE_DDL = """
+CREATE TABLE IF NOT EXISTS photo_info (
+    photo_id INTEGER PRIMARY KEY,
+    memory_id TEXT NOT NULL,
+    jpeg_path TEXT,
+    exif_time TEXT,
+    address_full TEXT,
+    address_nearest_poi TEXT,
+    address_admin_json TEXT,
+    objects TEXT,
+    environment TEXT,
+    activity TEXT,
+    emotion TEXT,
+    caption TEXT,
+    text_blocks TEXT,
+    all_text TEXT,
+    fuzzy_time TEXT,
+    fuzzy_location TEXT,
+    people TEXT,
+    note TEXT
+);
+CREATE TABLE IF NOT EXISTS composite_contexts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stage TEXT NOT NULL,
+    window_index INTEGER,
+    event_name TEXT,
+    event_description TEXT,
+    memory_ids_json TEXT,
+    start_date TEXT,
+    end_date TEXT,
+    location TEXT,
+    fuzzy_time TEXT,
+    fuzzy_location TEXT,
+    is_multi_days INTEGER,
+    importance INTEGER
+);
+CREATE TABLE IF NOT EXISTS akb_knowledge (
+    id TEXT PRIMARY KEY,
+    knowledge_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    knowledge_json TEXT NOT NULL,
+    confidence REAL,
+    source_run_id TEXT,
+    title_embedding_json TEXT,
+    summary_embedding_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT
+);
+"""
+
+_PHOTO_COLUMNS = (
+    "photo_id", "memory_id", "jpeg_path", "exif_time", "address_full", "address_nearest_poi",
+    "address_admin_json", "objects", "environment", "activity", "emotion", "caption",
+    "text_blocks", "all_text", "fuzzy_time", "fuzzy_location", "people", "note",
+)
+
+
+def connect_baseline_db(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(path))
+    conn.executescript(BASELINE_DDL)
+    return conn
+
+
+def _memory_ids(value) -> list:
+    return [value] if isinstance(value, str) else value if isinstance(value, list) else []
+
+
+def insert_photo_info(conn: sqlite3.Connection, row: dict) -> None:
+    values = dict(row, memory_id=str(row["photo_id"]), people="", note="")
+    if isinstance(values.get("text_blocks"), list):
+        values["text_blocks"] = json.dumps(values["text_blocks"], ensure_ascii=False)
+    conn.execute(
+        f"INSERT INTO photo_info ({', '.join(_PHOTO_COLUMNS)}) VALUES ({', '.join('?' * len(_PHOTO_COLUMNS))})",
+        [values.get(col) for col in _PHOTO_COLUMNS],
+    )
+
+
+def insert_contexts(conn: sqlite3.Connection, contexts: list[dict], *, stage: str) -> None:
+    for ctx in contexts:
+        conn.execute(
+            """
+            INSERT INTO composite_contexts (
+                stage, window_index, event_name, event_description, memory_ids_json,
+                start_date, end_date, location, fuzzy_time, fuzzy_location, is_multi_days, importance
+            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                stage,
+                ctx.get("event_name"),
+                ctx.get("event_description"),
+                json.dumps(_memory_ids(ctx.get("memory_ids")), ensure_ascii=False),
+                ctx.get("start_date"),
+                ctx.get("end_date"),
+                ctx.get("location"),
+                ctx.get("fuzzy_time"),
+                ctx.get("fuzzy_location"),
+                int(bool(ctx.get("is_multi_days"))),
+                ctx.get("importance"),
+            ),
+        )
+
+
+def insert_knowledge(conn: sqlite3.Connection, items: list[dict], *, stage: str, run_id: str) -> None:
+    rows = [(str(item.get("knowledge") or ""), item) for item in items]
+    rows = [(text, item) for text, item in rows if text]
+    titles = [text[:80] for text, _ in rows]
+    summaries = [text for text, _ in rows]
+    if rows and skip_embedding():
+        title_vecs, summary_vecs = embed_texts(titles), embed_texts(summaries)
+    else:
+        title_vecs = summary_vecs = [None] * len(rows)
+    now = datetime.now(timezone.utc).isoformat()
+    for (text, item), title, tv, sv in zip(rows, titles, title_vecs, summary_vecs):
+        payload = {"stage": stage, "memory_ids": _memory_ids(item.get("memory_ids")), "knowledge": text}
+        conn.execute(
+            "INSERT INTO akb_knowledge VALUES (?, 'omniquery', ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
+            (
+                str(uuid.uuid4()),
+                title,
+                text,
+                json.dumps(payload, ensure_ascii=False),
+                run_id,
+                json.dumps(tv) if tv is not None else None,
+                json.dumps(sv) if sv is not None else None,
+                now,
+                now,
+            ),
+        )
