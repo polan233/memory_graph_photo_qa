@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -18,12 +19,23 @@ CREATE TABLE IF NOT EXISTS photos (
 );
 """
 
+FACES_DDL = """
+CREATE TABLE IF NOT EXISTS faces (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    photo_id INTEGER NOT NULL REFERENCES photos(id),
+    bbox_json TEXT NOT NULL,
+    score REAL NOT NULL,
+    landmarks_json TEXT,
+    embedding_json TEXT
+);
+"""
+
 
 def connect_run_db(run_db_path: Path) -> sqlite3.Connection:
     run_db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(run_db_path))
     conn.row_factory = sqlite3.Row
-    conn.executescript(PHOTOS_DDL)
+    conn.executescript(PHOTOS_DDL + FACES_DDL)
     return conn
 
 
@@ -66,3 +78,22 @@ def upsert_photo(
 def count_photos(conn: sqlite3.Connection) -> int:
     row = conn.execute("SELECT COUNT(*) AS c FROM photos").fetchone()
     return int(row["c"])
+
+
+def insert_faces(conn: sqlite3.Connection, photo_id: int, faces: list[dict]) -> None:
+    """Replace the faces of one photo."""
+    conn.execute("DELETE FROM faces WHERE photo_id = ?", (photo_id,))
+    conn.executemany(
+        "INSERT INTO faces (photo_id, bbox_json, score, landmarks_json, embedding_json)"
+        " VALUES (?, ?, ?, ?, ?)",
+        [
+            (
+                photo_id,
+                json.dumps(f["bbox"]),
+                f["score"],
+                json.dumps(f.get("landmarks")),
+                json.dumps(f.get("embedding")),
+            )
+            for f in faces
+        ],
+    )

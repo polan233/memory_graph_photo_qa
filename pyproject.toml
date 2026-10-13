@@ -16,6 +16,10 @@ dependencies = [
     "reverse-geocode>=1.6",
     "dashscope>=1.25",
     "numpy>=2.0",
+    "openai>=1.0",
+    "insightface>=0.7",
+    "onnxruntime>=1.17",
+    "opencv-python-headless>=4.8",
 ]
 
 [tool.setuptools.packages.find]
