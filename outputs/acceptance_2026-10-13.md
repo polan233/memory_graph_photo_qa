@@ -38,3 +38,25 @@ Photo directory not found: /Volumes/Dockcase 2t/long-photo
 - Primary statuses: manifest_count=BLOCKED, vlm_coverage=BLOCKED, graph_edges=BLOCKED, mining=BLOCKED, retrieve=BLOCKED, ui_api=BLOCKED
 - Second selection flexibility: **BLOCKED**
 - Overall: **NOT PASS**
+
+## Blocker
+
+**Dockcase volume not mounted.** `/Volumes/Dockcase 2t/long-photo` was missing at smoke time
+(`diskutil` showed no external Dockcase volume). All checklist items are blocked by this prerequisite.
+
+Remediation:
+
+1. Mount Dockcase so `/Volumes/Dockcase 2t/long-photo` exists (~362 photos).
+2. Ensure `.env` has `DASHSCOPE_API_KEY` + `ANTHROPIC_*` (do not commit `.env`).
+3. Re-run:
+
+```bash
+conda activate remiassist
+cd /Users/polan/memory_graph_experiment
+python scripts/acceptance_smoke.py \
+  --photo-dir "/Volumes/Dockcase 2t/long-photo" \
+  --limit 20 --seed 42 \
+  --second-limit 5 --second-seed 1 -v
+```
+
+4. Replace this report with the new counts and re-commit.
