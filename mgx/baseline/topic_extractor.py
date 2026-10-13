@@ -1,0 +1,190 @@
+"""Two-step sliding-window composite context and knowledge extraction (OmniQuery sync path)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from mgx.baseline.composite_context_prompts import get_composite_context_prompt
+from mgx.baseline.merge_prompts import (
+    get_composite_contexts_merge_prompt,
+    get_semantic_knowledge_merge_prompt,
+)
+from mgx.baseline.semantic_knowledge_prompts import get_semantic_knowledge_prompt
+from mgx.baseline.windows import iter_windows
+
+
+def _env_int(name: str, default: int) -> int:
+    return int(os.getenv(name, default))
+
+
+@dataclass
+class TopicExtractorConfig:
+    window_size: int = field(default_factory=lambda: _env_int("TOPIC_WINDOW_SIZE", 7))
+    step: int = field(default_factory=lambda: _env_int("TOPIC_WINDOW_STEP", 2))
+    enable_merge: bool = field(default_factory=lambda: os.getenv("ENABLE_MERGE", "true").lower() == "true")
+    merge_size: int = field(default_factory=lambda: _env_int("MERGE_SIZE", 4))
+    merge_step: int = field(default_factory=lambda: _env_int("MERGE_STEP", 2))
+    merge_max_iterations: int = field(default_factory=lambda: _env_int("MERGE_MAX_ITERATIONS", 100))
+
+
+def _prepare_merge_nodes(window_map: Dict[int, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    nodes: List[Dict[str, Any]] = []
+    for idx in sorted(window_map.keys()):
+        items = window_map[idx]
+        if not items:
+            continue
+        nodes.append({
+            "window_ids": [idx],
+            "items": list(items),
+        })
+    return nodes
+
+
+def _flatten_merge_nodes(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    if not nodes:
+        return []
+    nodes_sorted = sorted(
+        nodes,
+        key=lambda node: min(node["window_ids"]) if node.get("window_ids") else float("inf"),
+    )
+    flattened: List[Dict[str, Any]] = []
+    for node in nodes_sorted:
+        flattened.extend(node.get("items", []))
+    return flattened
+
+
+def _merge_nodes_sliding_window(
+    nodes: List[Dict[str, Any]],
+    merge_size: int,
+    merge_step: int,
+    max_iterations: int,
+    merge_fn: Callable[[List[Dict[str, Any]]], Tuple[bool, List[Dict[str, Any]]]],
+) -> List[Dict[str, Any]]:
+    if not nodes:
+        return []
+
+    merge_size = max(merge_size, 2)
+    merge_step = max(merge_step, 1)
+
+    iteration = 0
+    while iteration < max_iterations and len(nodes) > 1:
+        has_merge = False
+        n = len(nodes)
+        start = 0
+
+        while len(nodes) > 1 and start < n:
+            current_len = len(nodes)
+            group_count = merge_size if merge_size <= current_len else current_len
+            if group_count < 2:
+                break
+
+            rotation = start % current_len
+            rotated = nodes[rotation:] + nodes[:rotation] if rotation else list(nodes)
+            group_nodes = rotated[:group_count]
+
+            items_to_merge: List[Dict[str, Any]] = []
+            for node in group_nodes:
+                items_to_merge.extend(node.get("items", []))
+
+            if len(items_to_merge) < 2:
+                start += merge_step
+                continue
+
+            can_merge, merged_items = merge_fn(items_to_merge)
+            if can_merge and len(merged_items) < len(items_to_merge):
+                combined_ids: List[int] = []
+                for node in group_nodes:
+                    combined_ids.extend(node.get("window_ids", []))
+
+                new_node = {
+                    "window_ids": sorted(set(combined_ids)),
+                    "items": merged_items,
+                }
+                rotated = [new_node] + rotated[group_count:]
+                if rotation:
+                    nodes = rotated[-rotation:] + rotated[:-rotation]
+                else:
+                    nodes = rotated
+
+                has_merge = True
+                break
+
+            start += merge_step
+
+        if not has_merge:
+            break
+        iteration += 1
+
+    return nodes
+
+
+def _merge_window_items(
+    window_items: Dict[int, List[Dict[str, Any]]],
+    config: TopicExtractorConfig,
+    merge_fn: Callable[[List[Dict[str, Any]]], Tuple[bool, List[Dict[str, Any]]]],
+) -> List[Dict[str, Any]]:
+    if not config.enable_merge:
+        return _flatten_merge_nodes(_prepare_merge_nodes(window_items))
+    nodes = _merge_nodes_sliding_window(
+        _prepare_merge_nodes(window_items),
+        config.merge_size,
+        config.merge_step,
+        config.merge_max_iterations,
+        merge_fn,
+    )
+    return _flatten_merge_nodes(nodes)
+
+
+def _llm_merge(invoke, prompt_fn, result_key: str):
+    def merge(items: List[Dict[str, Any]]) -> Tuple[bool, List[Dict[str, Any]]]:
+        if len(items) < 2:
+            return False, items
+        result = invoke(prompt_fn(items)).get("json") or {}
+        merged = result.get(result_key, items)
+        if not isinstance(merged, list):
+            return False, items
+        for item in merged:
+            ids = item.get("memory_ids", [])
+            item["memory_ids"] = [ids] if isinstance(ids, str) else ids if isinstance(ids, list) else []
+        return bool(result.get("can_merge", False)), merged
+
+    return merge
+
+
+def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtractorConfig] = None) -> dict:
+    config = config or TopicExtractorConfig()
+    if not memories:
+        return {"composite_contexts": [], "knowledge": []}
+
+    windows = iter_windows(memories, config.window_size, config.step)
+
+    context_windows: Dict[int, List[Dict[str, Any]]] = {}
+    for idx, (_, window) in enumerate(windows, start=1):
+        result = invoke(get_composite_context_prompt(window)).get("json") or {}
+        context_windows[idx] = result.get("composite_contexts") or []
+    contexts = _merge_window_items(
+        context_windows,
+        config,
+        _llm_merge(invoke, get_composite_contexts_merge_prompt, "merged_contexts"),
+    )
+
+    knowledge_windows: Dict[int, List[Dict[str, Any]]] = {}
+    for idx, (_, window) in enumerate(windows, start=1):
+        window_ids = {m.get("memory_id", "") for m in window}
+        window_contexts = []
+        for ctx in contexts:
+            ids = ctx.get("memory_ids", [])
+            ids = [ids] if isinstance(ids, str) else ids
+            if any(mid in window_ids for mid in ids):
+                window_contexts.append(ctx)
+        result = invoke(get_semantic_knowledge_prompt(window, window_contexts)).get("json") or {}
+        knowledge_windows[idx] = result.get("knowledge") or []
+    knowledge = _merge_window_items(
+        knowledge_windows,
+        config,
+        _llm_merge(invoke, get_semantic_knowledge_merge_prompt, "merged_knowledge"),
+    )
+
+    return {"composite_contexts": contexts, "knowledge": knowledge}
