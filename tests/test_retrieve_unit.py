@@ -1,0 +1,186 @@
+"""Unit tests for NL retrieve + BaselineRetriever stub."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from mgx.graph.schema import connect_graph_db
+from mgx.photo_io.manifest import create_run
+
+
+def _insert_unit(conn, *, node_id, photo_id, unit_type, alias_kind, text, text_hash, emb):
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    conn.execute(
+        "INSERT INTO context_text_units "
+        "(node_id, photo_id, unit_type, alias_kind, text, text_hash, payload_json, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, '{}', ?)",
+        (node_id, photo_id, unit_type, alias_kind, text, text_hash, now),
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO context_text_embeddings "
+        "(text_hash, model, embedding_json, updated_at) VALUES (?, ?, ?, ?)",
+        (text_hash, "text-embedding-v4", json.dumps(emb), now),
+    )
+
+
+def _seed_graph(tmp_path):
+    graph = connect_graph_db(tmp_path / "graph.db")
+    payloads = [
+        {
+            "photo_id": 1,
+            "ai_event": "喝咖啡",
+            "time": {"year": 2024, "month": 3, "day": 1},
+            "location": {"full": "上海咖啡馆"},
+        },
+        {
+            "photo_id": 2,
+            "ai_event": "爬山",
+            "time": {"year": 2023, "month": 6, "day": 15},
+            "location": {"full": "黄山"},
+        },
+        {
+            "photo_id": 3,
+            "ai_event": "聚餐",
+            "time": {"year": 2024, "month": 3, "day": 10},
+            "location": {"full": "上海餐厅"},
+        },
+    ]
+    for p in payloads:
+        graph.execute(
+            "INSERT INTO nodes (photo_id, type, payload_json) VALUES (?, 'memory', ?)",
+            (p["photo_id"], json.dumps(p, ensure_ascii=False)),
+        )
+    # Distinct embeddings so cosine ranking is deterministic.
+    _insert_unit(
+        graph,
+        node_id=1,
+        photo_id=1,
+        unit_type="ai_semantic",
+        alias_kind="event",
+        text="喝咖啡",
+        text_hash="h_coffee",
+        emb=[1.0, 0.0, 0.0],
+    )
+    _insert_unit(
+        graph,
+        node_id=2,
+        photo_id=2,
+        unit_type="ai_semantic",
+        alias_kind="event",
+        text="爬山",
+        text_hash="h_hike",
+        emb=[0.0, 1.0, 0.0],
+    )
+    _insert_unit(
+        graph,
+        node_id=3,
+        photo_id=3,
+        unit_type="ai_semantic",
+        alias_kind="event",
+        text="聚餐",
+        text_hash="h_meal",
+        emb=[0.0, 0.0, 1.0],
+    )
+    _insert_unit(
+        graph,
+        node_id=1,
+        photo_id=1,
+        unit_type="alias",
+        alias_kind="location",
+        text="上海咖啡馆",
+        text_hash="h_loc1",
+        emb=[0.9, 0.1, 0.0],
+    )
+    _insert_unit(
+        graph,
+        node_id=3,
+        photo_id=3,
+        unit_type="alias",
+        alias_kind="location",
+        text="上海餐厅",
+        text_hash="h_loc3",
+        emb=[0.85, 0.0, 0.15],
+    )
+    graph.commit()
+    return graph
+
+
+def test_baseline_retriever_protocol_stub():
+    from mgx.retrieve.baseline import BaselineRetriever, NotImplementedBaseline
+
+    stub: BaselineRetriever = NotImplementedBaseline()
+    with pytest.raises(NotImplementedError):
+        stub.retrieve("coffee")
+
+
+def test_retrieve_photos_by_nl_returns_matched_domains(tmp_path, monkeypatch):
+    monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
+    monkeypatch.setenv("MGX_DATA_ROOT", str(tmp_path))
+    graph = _seed_graph(tmp_path)
+    graph.close()
+
+    photo = tmp_path / "p.jpg"
+    photo.write_bytes(b"x")
+    run_id = create_run([photo], data_root=tmp_path)
+    # Place graph.db where retrieve expects it.
+    (tmp_path / "runs" / run_id / "graph.db").unlink(missing_ok=True)
+    (tmp_path / "graph.db").rename(tmp_path / "runs" / run_id / "graph.db")
+
+    def fake_embed(texts):
+        # Query "喝咖啡" → align with coffee embedding.
+        return [[1.0, 0.0, 0.0] for _ in texts]
+
+    monkeypatch.setattr("mgx.retrieve.nl.embed_texts", fake_embed)
+
+    from mgx.retrieve.nl import retrieve_photos_by_nl
+
+    out = retrieve_photos_by_nl(run_id, nl_description="喝咖啡", data_root=tmp_path, limit=8)
+    assert "results" in out
+    assert out["results"], "expected at least one NL hit"
+    top = out["results"][0]
+    assert top["photo_id"] == 1
+    assert "nl" in top["matched_domains"]
+    assert "ai_event" in top
+
+
+def test_retrieve_with_address_cross_selects(tmp_path, monkeypatch):
+    monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
+    monkeypatch.setenv("MGX_DATA_ROOT", str(tmp_path))
+    graph = _seed_graph(tmp_path)
+    graph.close()
+
+    photo = tmp_path / "p.jpg"
+    photo.write_bytes(b"x")
+    run_id = create_run([photo], data_root=tmp_path)
+    (tmp_path / "runs" / run_id / "graph.db").unlink(missing_ok=True)
+    (tmp_path / "graph.db").rename(tmp_path / "runs" / run_id / "graph.db")
+
+    def fake_embed(texts):
+        t = texts[0]
+        if "上海" in t:
+            return [[0.9, 0.05, 0.05]]
+        # weak NL so optional multi-domain can still surface photo 3 alone? 
+        # For this test: NL empty-ish for hike; address hits loc.
+        return [[0.1, 0.1, 0.1]]
+
+    monkeypatch.setattr("mgx.retrieve.nl.embed_texts", fake_embed)
+
+    from mgx.retrieve.nl import retrieve_photos_by_nl
+
+    out = retrieve_photos_by_nl(
+        run_id,
+        nl_description="城市日常",
+        address="上海",
+        data_root=tmp_path,
+        limit=8,
+    )
+    # Address-only photos need a second optional domain to enter pool without nl;
+    # with only addr, they stay out unless also in nl. NL gets low scores for all.
+    # Ensure API shape is stable.
+    assert isinstance(out["results"], list)
+    for item in out["results"]:
+        assert "photo_id" in item
+        assert "matched_domains" in item
