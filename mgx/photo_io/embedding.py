@@ -7,7 +7,9 @@ import io
 import json
 import logging
 import os
+import time
 from pathlib import Path
+from typing import Callable
 
 from PIL import Image, ImageOps
 
@@ -31,7 +33,15 @@ def _file_to_data_url(jpeg_path: Path) -> str:
     return f"data:image/jpeg;base64,{b64}"
 
 
-def embed_jpeg_path(jpeg_path: Path) -> list[float] | None:
+def embed_jpeg_path(
+    jpeg_path: Path,
+    *,
+    max_attempts: int = 10,
+    base_delay: float = 1.0,
+    max_delay: float = 60.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> list[float] | None:
+    """Vector, or None; only call exceptions and HTTP 429/5xx are retried."""
     if skip_embedding():
         return None
     api_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
@@ -48,20 +58,34 @@ def embed_jpeg_path(jpeg_path: Path) -> list[float] | None:
     import dashscope
 
     data_url = _file_to_data_url(jpeg_path)
-    resp = dashscope.MultiModalEmbedding.call(
-        api_key=api_key,
-        model="tongyi-embedding-vision-flash",
-        input=[{"image": data_url}],
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(f"DashScope embedding failed: {getattr(resp, 'message', resp)}")
-    embeddings = (resp.output or {}).get("embeddings") or []
-    if not embeddings:
-        raise RuntimeError("DashScope embedding empty response")
-    vec = embeddings[0].get("embedding")
-    if not vec:
-        raise RuntimeError("DashScope embedding missing vector")
-    return [float(v) for v in vec]
+    last_error = ""
+    for attempt in range(max_attempts):
+        if attempt:
+            sleep(min(base_delay * 2 ** (attempt - 1), max_delay))
+        try:
+            resp = dashscope.MultiModalEmbedding.call(
+                api_key=api_key,
+                model="tongyi-embedding-vision-flash",
+                input=[{"image": data_url}],
+            )
+        except Exception as exc:
+            last_error = repr(exc)
+            continue
+        status = f"status {resp.status_code} {resp.code}: {resp.message}"
+        if resp.status_code == 429 or resp.status_code >= 500:
+            last_error = status
+            continue
+        if resp.status_code != 200:
+            logger.warning("DashScope embedding failed for %s (%s)", jpeg_path, status)
+            return None
+        embeddings = (resp.output or {}).get("embeddings") or []
+        vec = embeddings[0].get("embedding") if embeddings else None
+        if not vec:
+            logger.warning("DashScope embedding returned no vector for %s", jpeg_path)
+            return None
+        return [float(v) for v in vec]
+    logger.warning("DashScope embedding gave up on %s after %d attempts (%s)", jpeg_path, max_attempts, last_error)
+    return None
 
 
 def embedding_json_for_jpeg(jpeg_path: Path) -> str | None:
