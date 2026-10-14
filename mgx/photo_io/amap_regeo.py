@@ -130,7 +130,7 @@ def regeo_from_wgs84(
     max_delay: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict | None:
-    """Admin dict, or None; only network errors, HTTP 429/5xx and rate-limit infocodes are retried."""
+    """Admin dict, or None; only network errors, HTTP 429/5xx, non-JSON bodies and rate-limit infocodes are retried."""
     key = os.getenv("AMAP_WEB_KEY", "").strip()
     if not key or _out_of_china(float(latitude), float(longitude)):
         return None
@@ -149,13 +149,15 @@ def regeo_from_wgs84(
             sleep(min(base_delay * 2 ** (attempt - 1), max_delay))
         try:
             response = requests.get(AMAP_REGEO_URL, params=params, headers=headers, timeout=15)
+            if response.status_code == 429 or response.status_code >= 500:
+                continue
+            if response.status_code >= 400:
+                return None
+            data = response.json()
         except requests.RequestException:
             continue
-        if response.status_code == 429 or response.status_code >= 500:
-            continue
-        if response.status_code >= 400:
+        if not isinstance(data, dict):
             return None
-        data = response.json()
         if str(data.get("status")) != "1" and str(data.get("infocode")) in RATE_LIMIT_INFOCODES:
             continue
         return parse_regeocode_response(data)

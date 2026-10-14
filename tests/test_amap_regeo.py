@@ -47,6 +47,8 @@ class FakeResponse:
         self._data = data
 
     def json(self):
+        if isinstance(self._data, Exception):
+            raise self._data
         return self._data
 
     def raise_for_status(self):
@@ -105,6 +107,22 @@ def test_http_503_retried(fake_get):
     admin, sleeps = _regeo()
     assert admin["province"] == "北京市"
     assert len(calls) == 2
+
+
+def test_non_json_body_retried(fake_get):
+    calls = fake_get(FakeResponse(data=requests.JSONDecodeError("x", "doc", 0)), FakeResponse(data=SAMPLE))
+    admin, sleeps = _regeo()
+    assert admin["province"] == "北京市"
+    assert len(calls) == 2
+    assert sleeps == [1.0]
+
+
+def test_non_dict_json_returns_none(fake_get):
+    calls = fake_get(FakeResponse(data=["not", "a", "dict"]))
+    admin, sleeps = _regeo()
+    assert admin is None
+    assert len(calls) == 1
+    assert sleeps == []
 
 
 def test_http_403_not_retried(fake_get):
