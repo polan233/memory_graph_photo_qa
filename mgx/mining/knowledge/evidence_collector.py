@@ -4,6 +4,9 @@ import json
 from collections import defaultdict
 from typing import Any, Dict, List, Sequence
 
+from mgx.mining.labels import photo_persons, photo_tags
+from mgx.mining.tagging import TAG_KINDS
+
 
 def collect_evidence(
     graph_conn,
@@ -47,19 +50,17 @@ def collect_evidence(
 
     # --- Load text units ---
     text_rows = graph_conn.execute(
-        f"SELECT photo_id, unit_type, alias_kind, text FROM context_text_units WHERE photo_id IN ({placeholders})",
+        f"SELECT photo_id, text FROM context_text_units"
+        f" WHERE photo_id IN ({placeholders}) AND unit_type='ai_semantic' AND alias_kind='event'",
         selected_ids,
     ).fetchall()
-
-    photo_data: dict[int, dict] = defaultdict(lambda: {"ai_caption": None, "aliases": defaultdict(list)})
+    captions: dict[int, str] = {}
     for r in text_rows:
         pid = r["photo_id"]
-        ut = r["unit_type"]
-        if ut == "ai_semantic" and r["alias_kind"] == "event":
-            existing = photo_data[pid]["ai_caption"]
-            photo_data[pid]["ai_caption"] = r["text"] if existing is None else f"{existing}; {r['text']}"
-        elif ut == "alias":
-            photo_data[pid]["aliases"][r["alias_kind"]].append(r["text"])
+        captions[pid] = f"{captions[pid]}; {r['text']}" if pid in captions else r["text"]
+
+    labels_by_kind = {kind: photo_tags(graph_conn, kind) for kind in TAG_KINDS}
+    labels_by_kind["person"] = photo_persons(graph_conn)
 
     # --- Load visual units (full photo + face snippets + SAM crops) ---
     visual_rows = graph_conn.execute(
@@ -86,16 +87,15 @@ def collect_evidence(
     result = []
     for pid in selected_ids:
         nd = node_map.get(pid, {})
-        pd = photo_data.get(pid, {})
         vd = visual_map.get(pid, {})
-        aliases = {k: list(v) for k, v in pd.get("aliases", {}).items()}
+        aliases = {kind: by_photo[pid] for kind, by_photo in labels_by_kind.items() if by_photo.get(pid)}
         result.append({
             "photo_id": pid,
             "exif_time": nd.get("exif_time"),
             "address": nd.get("address"),
             "environment": nd.get("environment", ""),
             "all_text": nd.get("all_text", ""),
-            "ai_caption": pd.get("ai_caption"),
+            "ai_caption": captions.get(pid),
             "aliases": aliases,
             "full_photo_url": vd.get("full_photo_url"),
             "face_urls": vd.get("face_urls", []),

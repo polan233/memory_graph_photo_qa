@@ -29,3 +29,10 @@ def test_evidence_carries_environment_and_ocr(tagged_graph):
     assert "narration" not in photo
     text = _format_photo_text([photo])
     assert "环境: 环境1" in text and "照片文字: 招牌1" in text
+
+
+def test_evidence_aliases_use_canonical_tags_and_persons(tagged_graph):
+    [photo] = collect_evidence(tagged_graph, [2])
+    assert photo["aliases"] == {"location": ["火锅店"], "event": ["聚餐"], "time": ["夏季"], "person": ["人物#1"]}
+    [photo] = collect_evidence(tagged_graph, [3])
+    assert photo["aliases"] == {"location": ["海边"], "time": ["夏季"]}
