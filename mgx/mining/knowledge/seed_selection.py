@@ -4,6 +4,11 @@ import json
 from collections import defaultdict
 from typing import Any
 
+from mgx.mining.labels import label_counts, photo_persons, photo_tags
+from mgx.mining.tagging import TAG_KINDS
+
+_TAG_REASON = {"time": "从照片推断的时间标签", "location": "从照片推断的地点标签", "event": "从照片推断的事件标签"}
+
 
 def select_seeds(
     graph_conn,
@@ -27,46 +32,13 @@ def select_seeds(
         photo_count = _count_photos_for_person(graph_conn, row["id"])
         seeds.append({"id": row["id"], "tier": 1, "entity_type": "person",
                        "entity_kind": None, "entity_label": row["canonical_label"] or row["id"],
-                       "photo_count": photo_count, "reason": "用户 narration 中命名过的人物"})
+                       "photo_count": photo_count, "reason": "人脸聚类"})
 
-    # Time alias text units
-    time_rows = graph_conn.execute(
-        "SELECT DISTINCT text FROM context_text_units WHERE unit_type='alias' AND alias_kind='time'"
-    ).fetchall()
-    for row in time_rows:
-        photo_count = _count_photos_for_alias_text(graph_conn, "time", row["text"])
-        seeds.append({"id": f"time_alias_{row['text']}", "tier": 1, "entity_type": "text_alias",
-                       "entity_kind": "time", "entity_label": row["text"],
-                       "photo_count": photo_count, "reason": "用户的时间语义标签"})
-
-    # Location alias text units
-    loc_rows = graph_conn.execute(
-        "SELECT DISTINCT text FROM context_text_units WHERE unit_type='alias' AND alias_kind='location'"
-    ).fetchall()
-    for row in loc_rows:
-        photo_count = _count_photos_for_alias_text(graph_conn, "location", row["text"])
-        seeds.append({"id": f"loc_alias_{row['text']}", "tier": 1, "entity_type": "text_alias",
-                       "entity_kind": "location", "entity_label": row["text"],
-                       "photo_count": photo_count, "reason": "用户的地点语义标签"})
-
-    # Person alias text units
-    person_alias_rows = graph_conn.execute(
-        "SELECT DISTINCT text FROM context_text_units WHERE unit_type='alias' AND alias_kind='person'"
-    ).fetchall()
-    for row in person_alias_rows:
-        photo_count = _count_photos_for_alias_text(graph_conn, "person", row["text"])
-        seeds.append({"id": f"person_alias_{row['text']}", "tier": 1, "entity_type": "text_alias",
-                       "entity_kind": "person", "entity_label": row["text"],
-                       "photo_count": photo_count, "reason": "用户的人物语义标签"})
-
-    # this_photo_memory units
-    mem_rows = graph_conn.execute(
-        "SELECT id, text, photo_id FROM context_text_units WHERE unit_type='this_photo_memory'"
-    ).fetchall()
-    for row in mem_rows:
-        seeds.append({"id": f"mem_{row['id']}", "tier": 1, "entity_type": "this_photo_memory",
-                       "entity_kind": None, "entity_label": row["text"][:50],
-                       "photo_count": 1, "reason": "用户对单张照片的个人意义"})
+    for kind in TAG_KINDS:
+        for label, count in label_counts(photo_tags(graph_conn, kind)).items():
+            seeds.append({"id": f"alias_{kind}_{label}", "tier": 1, "entity_type": "text_alias",
+                          "entity_kind": kind, "entity_label": label,
+                          "photo_count": count, "reason": _TAG_REASON[kind]})
 
     # ---- Tier 2: Statistical filter ----
     tier2_candidates = []
@@ -81,16 +53,6 @@ def select_seeds(
         tier2_candidates.append({"id": row["id"], "tier": 2, "entity_type": "object",
                                   "entity_kind": None, "entity_label": row["canonical_label"] or row["id"],
                                   "photo_count": photo_count, "reason": ""})
-
-    # AI events
-    ai_rows = graph_conn.execute(
-        "SELECT DISTINCT text, COUNT(DISTINCT photo_id) as cnt FROM context_text_units WHERE unit_type='ai_semantic' AND alias_kind='event' GROUP BY text"
-    ).fetchall()
-    for row in ai_rows:
-        import hashlib
-        tier2_candidates.append({"id": f"ai_event_{hashlib.md5(row['text'].encode()).hexdigest()[:12]}", "tier": 2, "entity_type": "ai_event",
-                                  "entity_kind": None, "entity_label": row["text"],
-                                  "photo_count": row["cnt"], "reason": ""})
 
     # Filter Tier 2
     for c in tier2_candidates:
@@ -127,14 +89,6 @@ def _count_photos_for_person(graph_conn, person_id: str) -> int:
     return 0
 
 
-def _count_photos_for_alias_text(graph_conn, kind: str, text: str) -> int:
-    row = graph_conn.execute(
-        "SELECT COUNT(DISTINCT photo_id) FROM context_text_units WHERE unit_type='alias' AND alias_kind=? AND text=?",
-        (kind, text),
-    ).fetchone()
-    return row[0] if row else 0
-
-
 def _select_photo_cluster_seeds(
     graph_conn,
     *,
@@ -148,8 +102,6 @@ def _select_photo_cluster_seeds(
     Photos sharing >= min_shared_kinds different entity kinds (time, location, person,
     event, object) are connected. Connected components become Tier 2 seeds.
     """
-    import hashlib
-
     # {entity_ref: {kind, photo_set}}
     entity_photos: dict[str, dict] = {}
 
@@ -158,29 +110,13 @@ def _select_photo_cluster_seeds(
             entity_photos[ref] = {"kind": kind, "photos": set()}
         entity_photos[ref]["photos"].add(photo_id)
 
-    # Time aliases
-    for row in graph_conn.execute(
-        "SELECT DISTINCT photo_id, text FROM context_text_units WHERE unit_type='alias' AND alias_kind='time'"
-    ).fetchall():
-        _add("time", f"time:{row['text']}", row["photo_id"])
-
-    # Location aliases
-    for row in graph_conn.execute(
-        "SELECT DISTINCT photo_id, text FROM context_text_units WHERE unit_type='alias' AND alias_kind='location'"
-    ).fetchall():
-        _add("location", f"loc:{row['text']}", row["photo_id"])
-
-    # Person aliases
-    for row in graph_conn.execute(
-        "SELECT DISTINCT photo_id, text FROM context_text_units WHERE unit_type='alias' AND alias_kind='person'"
-    ).fetchall():
-        _add("person", f"person:{row['text']}", row["photo_id"])
-
-    # AI events
-    for row in graph_conn.execute(
-        "SELECT DISTINCT text, photo_id FROM context_text_units WHERE unit_type='ai_semantic' AND alias_kind='event'"
-    ).fetchall():
-        _add("event", f"event:{hashlib.md5(row['text'].encode()).hexdigest()[:12]}", row["photo_id"])
+    for kind in TAG_KINDS:
+        for pid, labels in photo_tags(graph_conn, kind).items():
+            for label in labels:
+                _add(kind, f"{kind}:{label}", pid)
+    for pid, labels in photo_persons(graph_conn).items():
+        for label in labels:
+            _add("person", f"person:{label}", pid)
 
     # SAM objects
     for row in graph_conn.execute(

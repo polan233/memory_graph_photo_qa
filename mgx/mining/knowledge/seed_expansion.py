@@ -3,13 +3,16 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Set, Tuple
 
+from mgx.mining.labels import photo_tags
+from mgx.mining.tagging import TAG_KINDS
+
 
 def build_photo_entity_index(graph_conn) -> Tuple[Dict[int, Set[str]], Dict[str, Dict[str, Any]]]:
     """
     Build two indices:
     - photo_index: photo_id → set of entity IDs
     - entity_index: entity_id → {entity_label, entity_kind, photo_set}
-    Uses context_text_units for alias/AI entities and consolidated_entities for person/object.
+    Uses canonical tags for time/location/event and consolidated_entities for person/object.
     """
     photo_index: Dict[int, Set[str]] = {}
     entity_index: Dict[str, Dict[str, Any]] = {}
@@ -23,22 +26,10 @@ def build_photo_entity_index(graph_conn) -> Tuple[Dict[int, Set[str]], Dict[str,
             entity_index[entity_id] = {"entity_label": label, "entity_kind": kind, "photo_set": set()}
         entity_index[entity_id]["photo_set"].add(photo_id)
 
-    # Alias entities from context_text_units
-    alias_rows = graph_conn.execute(
-        "SELECT DISTINCT text, alias_kind, photo_id FROM context_text_units WHERE unit_type='alias'"
-    ).fetchall()
-    for row in alias_rows:
-        eid = f"alias_{row['alias_kind']}_{row['text']}"
-        _register(eid, row["text"], row["alias_kind"], row["photo_id"])
-
-    # AI events
-    ai_rows = graph_conn.execute(
-        "SELECT DISTINCT text, photo_id FROM context_text_units WHERE unit_type='ai_semantic' AND alias_kind='event'"
-    ).fetchall()
-    for row in ai_rows:
-        import hashlib
-        eid = f"ai_event_{hashlib.md5(row['text'].encode()).hexdigest()[:12]}"
-        _register(eid, row["text"], "ai_event", row["photo_id"])
+    for kind in TAG_KINDS:
+        for pid, labels in photo_tags(graph_conn, kind).items():
+            for label in labels:
+                _register(f"alias_{kind}_{label}", label, kind, pid)
 
     # Person consolidated entities (need source_ids to find photos)
     person_rows = graph_conn.execute(

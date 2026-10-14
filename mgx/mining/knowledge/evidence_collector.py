@@ -15,7 +15,7 @@ def collect_evidence(
     """
     Collect per-photo evidence dicts for the given photo IDs.
     Each photo dict:
-      {photo_id, exif_time, address, ai_caption, narration, aliases: {kind: [texts]},
+      {photo_id, exif_time, address, environment, all_text, ai_caption, aliases: {kind: [texts]},
        full_photo_url, face_urls: [str], sam_urls: [str]}
 
     Returns at most max_full_photos photos.
@@ -41,6 +41,8 @@ def collect_evidence(
         node_map[r["photo_id"]] = {
             "exif_time": time_data.get("absolute"),
             "address": addr_data.get("full") or addr_data.get("district"),
+            "environment": payload.get("environment") or "",
+            "all_text": payload.get("all_text") or "",
         }
 
     # --- Load text units ---
@@ -49,15 +51,11 @@ def collect_evidence(
         selected_ids,
     ).fetchall()
 
-    photo_data: dict[int, dict] = defaultdict(lambda: {
-        "narration": None, "ai_caption": None, "aliases": defaultdict(list)
-    })
+    photo_data: dict[int, dict] = defaultdict(lambda: {"ai_caption": None, "aliases": defaultdict(list)})
     for r in text_rows:
         pid = r["photo_id"]
         ut = r["unit_type"]
-        if ut == "this_photo_memory":
-            photo_data[pid]["narration"] = r["text"]
-        elif ut == "ai_semantic" and r["alias_kind"] == "event":
+        if ut == "ai_semantic" and r["alias_kind"] == "event":
             existing = photo_data[pid]["ai_caption"]
             photo_data[pid]["ai_caption"] = r["text"] if existing is None else f"{existing}; {r['text']}"
         elif ut == "alias":
@@ -95,8 +93,9 @@ def collect_evidence(
             "photo_id": pid,
             "exif_time": nd.get("exif_time"),
             "address": nd.get("address"),
+            "environment": nd.get("environment", ""),
+            "all_text": nd.get("all_text", ""),
             "ai_caption": pd.get("ai_caption"),
-            "narration": pd.get("narration"),
             "aliases": aliases,
             "full_photo_url": vd.get("full_photo_url"),
             "face_urls": vd.get("face_urls", []),

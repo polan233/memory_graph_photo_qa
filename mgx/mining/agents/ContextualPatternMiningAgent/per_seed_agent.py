@@ -102,8 +102,10 @@ def _format_photo_text(photos: list[dict]) -> str:
             parts.append(f"地点: {p['address']}")
         if p.get("ai_caption"):
             parts.append(f"AI描述: {p['ai_caption']}")
-        if p.get("narration"):
-            parts.append(f"用户叙述: {p['narration']}")
+        if p.get("environment"):
+            parts.append(f"环境: {p['environment']}")
+        if p.get("all_text"):
+            parts.append(f"照片文字: {p['all_text']}")
         aliases = p.get("aliases", {})
         if aliases:
             for k, v in aliases.items():
@@ -245,8 +247,6 @@ async def run_per_seed_phase(graph_db_path: str, max_concurrency: int = 5, verbo
         if sid not in entity_index:
             if s.get("entity_type") == "text_alias" and s.get("entity_kind"):
                 sid = f"alias_{s['entity_kind']}_{s['entity_label']}"
-            elif s["entity_type"] == "ai_event":
-                sid = f"ai_event_{s['id'].replace('ai_event_', '')}"
         return sid
 
     # filter seeds with viable entity_index entries (≥2 photos)
