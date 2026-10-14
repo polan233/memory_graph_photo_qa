@@ -52,7 +52,7 @@ STABLE_PATTERN_MINING_SYSTEM_PROMPT = r"""
 Agent: 全貌扫描。
 → scan_time_patterns() → 夏季 37.5%，周末 56%，下午 48%
 → scan_location_patterns() → 上海 52%，海边 16%
-→ scan_people_patterns() → 人物#1 28%，人物#2 41%
+→ scan_people_patterns() → 人物#1 28%，人物#2 19%
 → scan_activity_clusters() → 火锅聚餐 89 条，户外徒步 67 条
 
 Agent: 输出四条频率 pattern。
