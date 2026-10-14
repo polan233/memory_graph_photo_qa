@@ -284,3 +284,47 @@ def test_address_matches_through_admin(tmp_path, monkeypatch, address, hit, miss
     scores = _addr_scores(retrieve_photos_by_nl(run_id, nl_description="散步", address=address, data_root=tmp_path))
     assert scores[hit] == pytest.approx(1.0)
     assert scores[miss] == pytest.approx(0.0)
+
+
+def _addr_hits_for(tmp_path, monkeypatch, admins, vec, query):
+    from mgx.graph.context_units import ensure_context_text_embeddings
+    from mgx.retrieve.nl import _addr_hits
+
+    run_id = _admin_run(tmp_path, monkeypatch, admins=admins)
+    fake = lambda texts: [vec(t) for t in texts]  # noqa: E731
+    monkeypatch.setattr("mgx.retrieve.nl.embed_texts", fake)
+    monkeypatch.setattr("mgx.graph.context_units.embed_texts", fake)
+    graph = connect_graph_db(tmp_path / "runs" / run_id / "graph.db")
+    ensure_context_text_embeddings(graph)
+    return _addr_hits(graph, query)
+
+
+TOKYO = canonical_admin(
+    {"formatted_address": "日本东京都东京都文京区", "country": "日本", "province": "东京都", "city": "东京都", "district": "文京区"},
+    "reverse_geocode",
+)
+KYOTO = canonical_admin(
+    {"formatted_address": "日本京都府京都市京都", "country": "日本", "province": "京都府", "city": "京都市", "district": "京都"},
+    "reverse_geocode",
+)
+
+
+def _favour_kyoto(t):
+    return [1.0, 0.0] if t == "东京" else [0.95, 0.31] if "京都" in t and "东京" not in t else [0.0, 1.0]
+
+
+def test_addr_lexical_containment_beats_embedding(tmp_path, monkeypatch):
+    hits = _addr_hits_for(tmp_path, monkeypatch, (TOKYO, KYOTO), _favour_kyoto, " 东京 ")
+    assert hits[1] == pytest.approx(1.0)
+    assert 0.9 < hits[2] < hits[1]
+
+
+def test_addr_single_char_query_gets_no_lexical_boost(tmp_path, monkeypatch):
+    hits = _addr_hits_for(tmp_path, monkeypatch, (TOKYO, KYOTO), lambda t: [1.0, 0.0] if t == "京" else [0.0, 1.0], "京")
+    assert hits == {1: pytest.approx(0.0), 2: pytest.approx(0.0)}
+
+
+def test_addr_scores_every_photo_without_top_k_cut(tmp_path, monkeypatch):
+    admins = [canonical_admin({"province": f"省{i}", "city": f"市{i}", "district": f"区{i}"}, "amap") for i in range(35)]
+    hits = _addr_hits_for(tmp_path, monkeypatch, admins, lambda t: [1.0, 0.0], "某地")
+    assert sorted(hits) == list(range(1, 36))

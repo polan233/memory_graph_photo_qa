@@ -71,6 +71,37 @@ def _embed_domain(
     return out
 
 
+def _place_key(text: str) -> str:
+    return "".join(str(text or "").lower().split())
+
+
+def _place_contains(a: str, b: str) -> bool:
+    short, long = sorted((a, b), key=len)
+    return len(short) >= 2 and short in long
+
+
+def _addr_hits(graph_conn, address: str) -> dict[int, float]:
+    """Max over every location tag and address unit; an address unit containing (or contained by) the query scores 1.0."""
+    text = (address or "").strip()
+    if not text:
+        return {}
+    vec = embed_texts([text])[0]
+    query = _place_key(text)
+    out: dict[int, float] = {}
+    for unit_types, alias_kinds in ((["alias"], ["location"]), (["address"], None)):
+        for r in search_context_text_units_by_embedding(
+            graph_conn, vec, model=DEFAULT_MODEL, alias_kinds=alias_kinds, unit_types=unit_types, limit=None
+        ):
+            if r["photo_id"] is None:
+                continue
+            score = r["score"]
+            if r["unit_type"] == "address" and _place_contains(query, _place_key(r["text"])):
+                score = max(score, 1.0)
+            pid = int(r["photo_id"])
+            out[pid] = max(out.get(pid, 0.0), score)
+    return out
+
+
 def _time_struct_hits(
     graph_conn, time_range: dict[str, Any] | None
 ) -> dict[int, float]:
@@ -184,12 +215,7 @@ def retrieve_photos_by_nl(
         if time_range:
             domain_hits["time_struct"] = _time_struct_hits(graph_conn, time_range)
         if address:
-            addr_hits = _embed_domain(
-                graph_conn, address, unit_types=["alias"], alias_kinds=["location"]
-            )
-            for pid, sc in _embed_domain(graph_conn, address, unit_types=["address"]).items():
-                addr_hits[pid] = max(addr_hits.get(pid, 0.0), sc)
-            domain_hits["addr"] = addr_hits
+            domain_hits["addr"] = _addr_hits(graph_conn, address)
         if time_alias:
             domain_hits["time_alias"] = _embed_domain(
                 graph_conn, time_alias, unit_types=["alias"], alias_kinds=["time"]
