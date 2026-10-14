@@ -1,0 +1,34 @@
+repository: local/memory_graph_experiment
+analyzed_at: '2026-10-14T05:10:00Z'
+commit_sha: a28ba16d63c50139027f8a360930f414aa107ee6
+scope: full
+primary_language: Python
+frameworks:
+  - Flask
+  - SQLite
+  - DashScope
+  - InsightFace
+  - claude-agent-sdk
+focus_areas:
+  - photo-ingest
+  - memory-graph
+  - knowledge-mining
+  - omniquery-baseline
+  - retrieval
+  - web-api
+analysis_depth: standard
+user_annotations:
+  workspace: /Users/polan/memory_graph_experiment
+  related_repos:
+    - /Users/polan/PersonalizedMemoryAgemt
+    - /Users/polan/OmniQuery
+  uncommitted_at_analysis:
+    - .env.example
+    - mgx/graph/edge_builders.py
+    - mgx/photo_io/exif_meta.py
+    - mgx/photo_io/amap_regeo.py
+    - requirements.txt
+    - tests/test_amap_regeo.py
+  note: >
+    分析时 HEAD 已包含 OmniQuery baseline。高德逆地理在工作区，尚未提交。
+    pyproject.toml 仍声明 reverse-geocode；工作区 requirements.txt 已改为 requests。

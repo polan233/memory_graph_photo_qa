@@ -1,0 +1,27 @@
+# 从照片目录到图谱
+
+## Purpose
+
+说明一次图谱实验从选图到 `graph.db` 的实际调用顺序，便于接着改流水线而不是从 OmniQuery 或 PMA 重推。
+
+## Steps
+
+1. `python scripts/ingest_photos.py --photo-dir "/Volumes/Dockcase 2t/long-photo" --limit 20 --seed 42`  
+   创建 `data/runs/<run_id>/run_manifest.json` 与 `run.db`。
+2. 每张照片：`extract_photo_metadata` 读 EXIF。有 GPS 时 `_address_from_gps` 调高德，把 `address_full` 与 `address_admin_json` 写入 `photos`。
+3. `run_face_detect(run_id)` 写 `cache/faces/`。
+4. `run_vlm_semantics(run_id)` 用 `MGX_VLM_MODEL`（默认 `qwen3.7-plus`）写 `cache/vlm/`。
+5. `python scripts/build_graph.py --run-id <run_id>`  
+   `build_graph_for_run` 建 memory 节点并调用 `build_edges`。
+6. `python scripts/run_mining.py --run-id <run_id>`  
+   见 [知识挖掘](../systems/knowledge-mining.md)。
+
+UI 上等价于创建 run 后 `POST /api/runs/<run_id>/pipeline`，五个阶段连续执行。
+
+## Files
+
+- `scripts/ingest_photos.py`
+- `mgx/photo_io/exif_meta.py`
+- `mgx/pipeline/phases_face_vlm.py`
+- `mgx/graph/repository.py`
+- `scripts/acceptance_smoke.py`：N=20 seed=42 的验收，报告在 `outputs/acceptance_YYYY-MM-DD.md`

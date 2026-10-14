@@ -1,0 +1,117 @@
+# memory_graph_experiment — Agent 指南
+
+本文档给在本仓工作的 Cursor Agent。细节以源码和 `.claude/wikis/local-memory_graph_experiment/` 为准。不要回 PersonalizedMemoryAgemt 或 OmniQuery 改实验行为。
+
+## 项目概览
+
+本仓是记忆图谱实验（包名 `mgx`）：本地照片入库、人脸、VLM、构图、知识挖掘、自然语言检索，以及一套独立的 OmniQuery 滑窗 baseline。它用来和图谱方法对照，不是 RemiMate 的生产后端。
+
+两个名字容易混：
+
+| 名字 | 代码 | 写入 | `knowledge_type` |
+| --- | --- | --- | --- |
+| 图谱滑窗知识 | `mgx/mining/knowledge/baseline.py` | `graph.db` | `baseline` |
+| OmniQuery baseline | `mgx/baseline/` | `data/runs/<run_id>/baseline.db` | `omniquery` |
+
+`mgx/retrieve/baseline.py` 只是未实现占位，两条都不是。
+
+## 和另外两个仓库的关系
+
+- `/Users/polan/PersonalizedMemoryAgemt`：生产后端。地点边用行政区层级权重。本仓的 `address_edge` 仍是 `location.full` 的文本相似度，层级权重没有迁。
+- `/Users/polan/OmniQuery`：baseline 的 prompt 与滑窗来源。本仓已经删掉 theme tag 和 composite 的 `theme`。不要再从那边拷 theme。
+
+禁止 `from memory_agent.*`、`from src.*`、`from visualize.*`。
+
+## 技术栈
+
+| 类别 | 选型 |
+| --- | --- |
+| 语言 | Python 3.12 |
+| 环境 | conda `remiassist`（Python 命令用这个环境） |
+| Web | Flask，`scripts/run_server.py --port 5050` |
+| 数据 | 每个 run 一个目录：`run.db`、`graph.db`、可选 `baseline.db` |
+| 视觉/文本 | DashScope。图谱 VLM 默认 `qwen3.7-plus` |
+| 人脸 | InsightFace |
+| Pattern agent | claude-agent-sdk → DeepSeek，需要本机 `claude` CLI |
+| 逆地理 | 高德。`AMAP_WEB_KEY`，WGS84 转 GCJ-02 |
+
+## 仓库结构
+
+```
+memory_graph_experiment/
+├── mgx/photo_io/     # 扫描、EXIF、高德、run.db
+├── mgx/pipeline/     # ingest → face → VLM → build → mining
+├── mgx/graph/        # graph.db、边、viz
+├── mgx/mining/       # 巩固、三阶段 pattern、图谱滑窗知识
+├── mgx/baseline/     # OmniQuery baseline
+├── mgx/retrieve/     # NL 检索
+├── mgx/vlm/ mgx/media/ mgx/llm.py mgx/api/
+├── scripts/ web/ tests/
+└── .claude/wikis/local-memory_graph_experiment/
+```
+
+## 先读的文档
+
+| 文档 | 内容 |
+| --- | --- |
+| `.claude/wikis/local-memory_graph_experiment/overview.md` | 架构总览 |
+| `systems/photo-ingest.md` | EXIF 与高德 |
+| `systems/memory-graph.md` | 边，含地点边不是层级权重 |
+| `systems/knowledge-mining.md` | pattern 与 `knowledge_type='baseline'` |
+| `systems/omniquery-baseline.md` | `baseline.db` |
+| `traces/ingest-to-graph.md` | 从目录到图 |
+| `traces/omniquery-baseline-run.md` | 对照实验怎么跑 |
+
+## 本地开发
+
+```bash
+conda activate remiassist
+cd /Users/polan/memory_graph_experiment
+pip install -e .
+cp .env.example .env
+```
+
+默认照片在 `/Volumes/Dockcase 2t/long-photo`。盘没挂载就不要跑验收。
+
+```bash
+python scripts/ingest_photos.py --photo-dir "/Volumes/Dockcase 2t/long-photo" --limit 5 --seed 42
+python scripts/run_server.py --port 5050
+conda run -n remiassist pytest tests/ -q
+```
+
+离线单测加 `MGX_SKIP_EMBEDDING=1`。
+
+OmniQuery baseline 在本账号上把图像模型改成可用的：
+
+```bash
+INFO_IMAGE_MODEL=qwen3.7-plus INFO_OCR_MODEL=qwen3.7-plus \
+  python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
+```
+
+代码默认仍是 `qwen-vl-plus` / `qwen-vl-ocr`，这个账号会 404。
+
+## 数据约定
+
+- `data/runs/<run_id>/run.db`：照片与人脸
+- `graph.db`：节点、边、`akb_knowledge`（pattern 与图谱 baseline）
+- `baseline.db`：OmniQuery 的 `photo_info`、`composite_contexts`、`akb_knowledge`
+- `progress.json` 用临时文件替换，不要直接截断写
+- 不要提交 `.env`、`*.db`、`data/runs/*/`、`outputs/` 里除验收报告以外的文件
+
+## 代码约定
+
+1. 只改任务相关文件。匹配现有的 `mgx.*` 布局。
+2. 不要为了少写两行去加空的 try/except。已有流水线里为了不阻断后续阶段而捕获的异常，保持原样。
+3. 地点边如果要改成行政区层级，那是单独一件事，不要顺手塞进 baseline。
+4. 工作区里可能还有未提交的高德文件（`mgx/photo_io/amap_regeo.py`、`exif_meta.py`、`requirements.txt` 等）。提交时分开，不要跟无关实验改动打在一起。
+
+## 下一步（尚未实现）
+
+目标是用两种记忆方法做个人照片的检索对话，并让人比较效果。详见 `.claude/wikis/local-memory_graph_experiment/systems/evaluation-dialogue.md`。
+
+1. 记忆提取与知识挖掘继续走两条已有路径：memory graph（`graph.db`）和 OmniQuery baseline（`baseline.db`）。
+2. 两条路径分别接入 RAG 对话：用户用自然语言问自己的照片，机器人按该方法检索到的记忆作答。
+3. 比较两种方法的记忆检索性能。
+4. 再做一个打分界面：用户输入一个问题，两种方法各自检索并生成回答，用户对结果打分。
+
+做第 2 步之前先写 spec。不要把生产仓的 RemiMate 对话直接搬进来，也不要在打分界面还没设计时改图谱边或 baseline 表。
