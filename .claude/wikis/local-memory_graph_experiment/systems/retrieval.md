@@ -25,7 +25,7 @@
 
 检索读 `graph.db`，不读 `baseline.db`。
 
-照片信息提取改成四次 VLM、人工别名换成模型标签之后，检索只保证在新数据上不报错，效果没调。`alias` 单元现在是 time/location/event 标签，没有人物别名和叙述单元，`people` 域永远为空。`addr` 域除了 `alias`/`location` 标签，还检索每个节点由行政区字典生成的 `address` 单元（`context_units_from_node` 写入，文本是 `admin_address_text`），两路分别取前 30、每张照片取最高分，高德与离线来源同一条路径。后续要改的点见 [`docs/notes/retrieval-followups.md`](../../../../docs/notes/retrieval-followups.md)。
+照片信息提取改成四次 VLM、人工别名换成模型标签之后，检索只保证在新数据上不报错，效果没调。`alias` 单元现在是 time/location/event 标签，没有人物别名和叙述单元，`people` 域永远为空。`addr` 域除了 `alias`/`location` 标签，还检索每个节点由行政区字典生成的 `address` 单元（`context_units_from_node` 写入，文本是 `admin_address_text`，`alias_kind` 为空，按 `unit_type='address'` 过滤），两路分别取前 30、每张照片取最高分，高德与离线来源同一条路径。后续要改的点见 [`docs/notes/retrieval-followups.md`](../../../../docs/notes/retrieval-followups.md)。
 
 ## File Locations
 
