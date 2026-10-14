@@ -42,7 +42,7 @@ from mgx.pipeline.runner import write_progress
 from mgx.graph.repository import build_graph_for_run
 from mgx.mining.orchestrator import run_mining
 from mgx.retrieve.nl import retrieve_photos_by_nl
-from mgx.vlm.cache import vlm_cache_dir
+from mgx.vlm.cache import load_vlm, vlm_cache_dir
 from mgx.vlm.extractor import GROUP_FIELDS, missing_groups
 
 logger = logging.getLogger("acceptance_smoke")
@@ -50,7 +50,7 @@ logger = logging.getLogger("acceptance_smoke")
 DEFAULT_PHOTO = Path("/Volumes/Dockcase 2t/long-photo")
 DEFAULT_QUERIES = ["喝咖啡", "户外活动", "和家人一起"]
 SEMANTIC_FIELDS = ("caption", "activity", "fuzzy_time", "fuzzy_location", "objects")
-VLM_FIELDS = tuple(field for fields in GROUP_FIELDS.values() for field in fields)
+VLM_FIELDS = tuple(name for names in GROUP_FIELDS.values() for name in names)
 
 
 @dataclass
@@ -275,6 +275,15 @@ def check_mining(run_id: str, data_root: Path, mining_result: dict | None) -> Ch
 
 
 def check_omniquery(run_id: str, data_root: Path) -> CheckResult:
+    vdir = vlm_cache_dir(run_id, data_root)
+    conn = sqlite3.connect(str(run_dir(run_id, data_root=data_root) / "run.db"))
+    photo_ids = [r[0] for r in conn.execute("SELECT id FROM photos ORDER BY id").fetchall()]
+    conn.close()
+    incomplete = [pid for pid in photo_ids if missing_groups(load_vlm(vdir, pid))]
+    if incomplete:
+        return CheckResult(
+            "omniquery", "BLOCKED", f"VLM cache incomplete for photo ids {incomplete}", {"incomplete": incomplete}
+        )
     engine = QwenEngine(model_name=os.getenv("TOPIC_TEXT_MODEL", "qwen3-max"))
     result = run_omniquery_baseline(
         run_id, data_root=data_root, invoke_text=lambda prompt: invoke_engine_json(engine, prompt)
