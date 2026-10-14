@@ -176,7 +176,7 @@ Agent prompt 里与人工输入有关的说法一并改掉，包括 Evolving 的
 
 ### 图谱滑窗知识
 
-每张照片文本增加 `environment`、`all_text`，以及三类标签；去掉人物别名行和叙述行。文本模型改为 `TOPIC_TEXT_MODEL`（默认 `qwen3-max`），与 baseline 相同。
+每张照片文本增加 `environment`、`all_text`，以及三类标签；去掉人物别名行和叙述行。文本模型改为 `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404），与 baseline 相同。
 
 ## Baseline 知识挖掘
 

@@ -12,7 +12,7 @@
 - `extract_topics`（`mgx/baseline/topic_extractor.py`）：先对记忆切窗做 composite context，再对记忆切窗做 semantic knowledge。知识 prompt 只带与该窗 `memory_ids` 相交的 contexts。合并 JSON 键是 `merged_contexts` / `merged_knowledge`。空的 fuzzy 字段从记忆回填，composite 按事件名与日期地点去重
 - `run_omniquery_baseline`（`mgx/baseline/runner.py:23`）：写三张表。`--limit` 只处理 id 最小的前 N 张。先检查这些照片的 VLM 缓存，只要有一张缺字段就抛 `RuntimeError` 并列出照片 id，这时不动 `baseline.db`，不做部分运行。`photo_info` 列是共享四字段、`objects` 与 `text_blocks`（JSON 数组）、`environment`、`all_text`，加 EXIF、高德、`people`、`note`，没有 `emotion`
 
-默认窗口：`TOPIC_WINDOW_SIZE=7`，`TOPIC_WINDOW_STEP=2`，`ENABLE_MERGE=true`，`MERGE_SIZE=4`，`MERGE_STEP=2`，`MERGE_MAX_ITERATIONS=100`。文本模型 `TOPIC_TEXT_MODEL` 默认 `qwen3-max`。
+默认窗口：`TOPIC_WINDOW_SIZE=7`，`TOPIC_WINDOW_STEP=2`，`ENABLE_MERGE=true`，`MERGE_SIZE=4`，`MERGE_STEP=2`，`MERGE_MAX_ITERATIONS=100`。文本模型 `TOPIC_TEXT_MODEL` 默认 `qwen3.8-max`（`qwen3-max` 在本账号返回 404）。
 
 ## Data Flow
 

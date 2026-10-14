@@ -14,7 +14,7 @@ DashScope 的 OpenAI 兼容客户端，外加把模型输出收成 JSON 的辅�
 - `extract_missing`（`mgx/vlm/extractor.py:78`）：照片信息提取，只跑缓存里缺字段的调用，这几次调用并发发出，结果按 `GROUP_FIELDS` 顺序合并。共享四字段、objects、environment 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。OCR 的纯文本回复由 `ocr_fields` 按行拆成 `text_blocks`、`all_text`。失败的调用不写字段
 - 打标签（`mgx/mining/tagging.py`）：`MGX_VLM_MODEL` 的纯文本调用
 
-OmniQuery baseline 不调用视觉模型，CLI 只包一层 `invoke_text`，模型名来自 `TOPIC_TEXT_MODEL`（默认 `qwen3-max`）。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
+OmniQuery baseline 不调用视觉模型，CLI 只包一层 `invoke_text`，模型名来自 `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`，`mgx.llm.topic_text_model()`；`qwen3-max` 在本账号返回 404）。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
 
 ## 模型可用性
 

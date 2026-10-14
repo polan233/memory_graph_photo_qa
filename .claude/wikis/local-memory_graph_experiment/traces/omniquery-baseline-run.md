@@ -10,7 +10,7 @@
 2. 先跑完流水线的 `vlm_semantics`，让 `cache/vlm/<photo_id>.json` 四次调用的字段都齐。只要有一张照片缺字段，baseline 直接报错并列出照片 id。
 3. `python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1`  
    把一张照片的 VLM 缓存和 `run.db` 的时间地址写入 `photo_info`。
-4. 去掉 `--info-only` 后才会跑滑窗，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3-max`），写入 `composite_contexts` 和 `akb_knowledge`（`knowledge_type='omniquery'`）。
+4. 去掉 `--info-only` 后才会跑滑窗，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404），写入 `composite_contexts` 和 `akb_knowledge`（`knowledge_type='omniquery'`）。
 5. 再次运行会删掉并重建 `baseline.db`。改了提取 prompt 或模型后，要删的是图谱的 `cache/vlm/`，再重跑 `vlm_semantics`。
 
 ## Files

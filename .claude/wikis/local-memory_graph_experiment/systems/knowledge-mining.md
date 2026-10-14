@@ -14,7 +14,7 @@
 4. `run_full_consolidation`：人脸聚类、VLM 物体文本聚类、三类标签合并
 5. `segment_report`（`mgx/mining/segments.py`）：Evolving 自动时段的模式、时段数、可对比段数，写进结果的 `segments`
 6. `run_triple_pattern_mining`（`mgx/mining/triple.py:35`）：Stable → Contextual（per-seed 再 synthesis）→ Evolving → PatternConsolidation。行 `knowledge_type='pattern'`，`knowledge_json.source` 区分来源
-7. `run_baseline_knowledge_mining`（`mgx/mining/knowledge/baseline.py`）：窗口大小 10、重叠 2、三窗合并，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3-max`）。行 `knowledge_type='baseline'`
+7. `run_baseline_knowledge_mining`（`mgx/mining/knowledge/baseline.py`）：窗口大小 10、重叠 2、三窗合并，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404）。行 `knowledge_type='baseline'`
 
 Pattern agent 走 claude-agent-sdk，环境变量把 Anthropic 兼容接口指到 DeepSeek，本机需要 `claude`。
 
@@ -78,7 +78,7 @@ graph.db
 
 - `DASHSCOPE_API_KEY`：打标签、滑窗知识与部分文本调用
 - `MGX_VLM_MODEL`（默认 `qwen3.8-max`）：打标签的文本调用
-- `TOPIC_TEXT_MODEL`（默认 `qwen3-max`）：图谱滑窗知识
+- `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404）：图谱滑窗知识
 - `MGX_CONCURRENCY`（默认 8）：打标签按照片并发，图谱滑窗知识的每窗口调用和每个合并组（3 窗口一组，组间独立）并发。读库（节点、窗口文本）和 `DELETE`/`INSERT` 都在调用线程，按 `photo_id`、窗口顺序写
 - `EVOLVING_SEGMENT_WINDOW=5`、`EVOLVING_SEGMENT_RATIO=10`、`EVOLVING_SEGMENT_MIN_HOURS=6`、`EVOLVING_SEGMENT_MAX_HOURS=168`：自动时段
 - `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL`（默认 `deepseek-v4-pro`）

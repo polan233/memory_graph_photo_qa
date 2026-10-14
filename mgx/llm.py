@@ -20,8 +20,12 @@ def _is_content_filter_error(err: Exception) -> bool:
     return "data_inspection_failed" in msg or "inappropriate content" in msg or "content filter" in msg
 
 
+def topic_text_model() -> str:
+    return os.getenv("TOPIC_TEXT_MODEL", "qwen3.8-max")
+
+
 class QwenEngine:
-    def __init__(self, model_name: str = "qwen3-max", max_retries: int = 2):
+    def __init__(self, model_name: str = "qwen3.8-max", max_retries: int = 2):
         from openai import OpenAI
 
         self.model_name = model_name

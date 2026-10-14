@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sqlite3
 import sys
 import traceback
@@ -33,7 +32,7 @@ from mgx.baseline.runner import run_omniquery_baseline
 from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
 from mgx.graph.schema import EDGE_TABLES
 from mgx.graph.viz import graph_stats
-from mgx.llm import QwenEngine, invoke_engine_json
+from mgx.llm import QwenEngine, invoke_engine_json, topic_text_model
 from mgx.photo_io.ingest import ingest_run
 from mgx.photo_io.manifest import create_run, load_manifest, run_dir
 from mgx.photo_io.scan import scan_photos
@@ -284,7 +283,7 @@ def check_omniquery(run_id: str, data_root: Path) -> CheckResult:
         return CheckResult(
             "omniquery", "BLOCKED", f"VLM cache incomplete for photo ids {incomplete}", {"incomplete": incomplete}
         )
-    engine = QwenEngine(model_name=os.getenv("TOPIC_TEXT_MODEL", "qwen3-max"))
+    engine = QwenEngine(model_name=topic_text_model())
     result = run_omniquery_baseline(
         run_id, data_root=data_root, invoke_text=lambda prompt: invoke_engine_json(engine, prompt)
     )

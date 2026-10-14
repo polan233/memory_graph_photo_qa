@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -14,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from mgx.baseline.runner import run_omniquery_baseline
 from mgx.config import DATA_ROOT
-from mgx.llm import QwenEngine, invoke_engine_json
+from mgx.llm import QwenEngine, invoke_engine_json, topic_text_model
 
 
 def main() -> int:
@@ -32,7 +31,7 @@ def main() -> int:
             engines[model_name] = QwenEngine(model_name=model_name)
         return engines[model_name]
 
-    text_model = os.getenv("TOPIC_TEXT_MODEL", "qwen3-max")
+    text_model = topic_text_model()
 
     def invoke_text(prompt):
         return invoke_engine_json(engine(text_model), prompt)

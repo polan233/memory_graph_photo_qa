@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -12,7 +11,7 @@ from typing import Any
 from mgx.concurrency import thread_map
 from mgx.graph.common import embed_texts
 from mgx.llm import invoke_engine_json
-from mgx.llm import QwenEngine
+from mgx.llm import QwenEngine, topic_text_model
 from mgx.mining.tagging import TAG_KINDS
 
 _WINDOW_SIZE = 10
@@ -73,10 +72,6 @@ Others are genuinely distinct — keep them separate.
 Output JSON: {{"merged_knowledge": [{{"knowledge_title": "...", "knowledge": "...", "photo_ids": [...]}}]}}
 Only output JSON, no markdown.
 """
-
-
-def _text_model() -> str:
-    return os.getenv("TOPIC_TEXT_MODEL", "qwen3-max")
 
 
 def _compute_embedding(text: str) -> str | None:
@@ -170,7 +165,7 @@ def _extract_window_knowledge(window_text: str) -> list[dict]:
     """Call LLM to extract knowledge from a single window."""
     prompt = _SINGLE_WINDOW_PROMPT + f"\n\n{window_text}"
 
-    engine = QwenEngine(model_name=_text_model())
+    engine = QwenEngine(model_name=topic_text_model())
     last_error = None
     for attempt in range(_MAX_RETRIES):
         try:
@@ -214,7 +209,7 @@ def _merge_group(group: list[list[dict]]) -> list[dict]:
         window_3_knowledge=window_texts[2] if len(window_texts) > 2 else "N/A",
     )
 
-    engine = QwenEngine(model_name=_text_model())
+    engine = QwenEngine(model_name=topic_text_model())
     for attempt in range(_MAX_RETRIES):
         try:
             result = invoke_engine_json(engine, prompt, max_retries=1, output_language="zh")
