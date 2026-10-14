@@ -96,3 +96,15 @@ def test_person_numbering_follows_photo_count(tmp_path):
         for r in conn.execute("SELECT canonical_label, source_ids_json FROM consolidated_entities WHERE entity_type='person'")
     }
     assert labels == {"人物#1": ["20", "21", "22"], "人物#2": ["10", "11", "12", "13"]}
+
+
+def test_person_numbering_tie_breaks_by_first_face_unit(tmp_path):
+    conn = _graph_with_objects(tmp_path / "graph.db", {1: [], 2: [], 3: [], 4: []})
+    a, b = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]
+    sync_face_units(conn, _run_db_with_faces(tmp_path / "run.db", [(10, 1, a), (11, 2, a), (20, 3, b), (21, 4, b)]))
+    for _ in range(20):
+        run_full_consolidation(conn)
+        first = conn.execute(
+            "SELECT source_ids_json FROM consolidated_entities WHERE entity_type='person' AND canonical_label='人物#1'"
+        ).fetchone()
+        assert sorted(json.loads(first["source_ids_json"])) == ["10", "11"]

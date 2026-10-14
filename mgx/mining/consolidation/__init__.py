@@ -32,7 +32,7 @@ def run_full_consolidation(
     # 1. Face clustering
     face_clusters = sorted(
         cluster_faces(graph_conn, threshold=face_threshold),
-        key=lambda fc: (-len(fc["photo_ids"]), fc["cluster_id"]),
+        key=lambda fc: (-len(fc["photo_ids"]), min(fc["unit_ids"])),
     )
     for index, fc in enumerate(face_clusters, start=1):
         graph_conn.execute(
