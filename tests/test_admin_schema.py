@@ -32,6 +32,13 @@ def test_province_from_city_when_empty():
     assert admin["province"] == "Singapore" and admin["city"] == "Singapore"
 
 
+def test_name_en_survives_canonicalization():
+    name_en = {"country": "Japan", "province": "Kyoto", "city": "Kyōto Shi", "district": "Arashiyama"}
+    admin = canonical_admin({"province": "京都府", "name_en": {**name_en, "foo": "bar"}}, "reverse_geocode")
+    assert admin["name_en"] == name_en
+    assert "name_en" not in canonical_admin({"province": "上海市"}, "amap")
+
+
 def test_amap_levels():
     admin = canonical_admin(parse_regeocode_response(AMAP_RAW), "amap")
     assert [admin[k] for k in ("country", "province", "city", "district", "adcode", "township", "towncode", "street")] == [

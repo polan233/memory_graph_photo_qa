@@ -38,7 +38,7 @@ def context_units_from_node(node: ExplorerNode) -> List[Dict[str, Any]]:
     address = admin_address_text(admin)
     if address:
         units.append({
-            "unit_type": "address", "alias_kind": "location", "text": address,
+            "unit_type": "address", "alias_kind": None, "text": address,
             "payload": {"source": admin.get("source", "")},
         })
     return units

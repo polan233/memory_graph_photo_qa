@@ -1,21 +1,40 @@
 import json
+from functools import partial
 from unittest.mock import patch
 
 import pytest
 from exifread.heic import NoParser
 
-from mgx.photo_io import geocode
+from mgx.graph.address_similarity import admin_similarity
+from mgx.photo_io import geo_names, geocode
 from mgx.photo_io.admin_schema import ADMIN_KEYS
 from mgx.photo_io.amap_regeo import parse_regeocode_response
 from mgx.photo_io.exif_meta import extract_photo_metadata
 from mgx.photo_io.geocode import reverse_geocode_wgs84
 
 KYOTO = (35.0167, 135.7085)
+YUSHIMA = {"city": "Yushima", "state": "Tokyo", "county": "Bunkyō-ku", "country": "Japan"}
+SHIBUYA = {"city": "Shibuya", "state": "Tokyo", "county": "Shibuya-ku", "country": "Japan"}
+
+
+@pytest.fixture(autouse=True)
+def isolated_geo_names(tmp_path, monkeypatch):
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    monkeypatch.setattr(geo_names, "cache_path", lambda: tmp_path / "geo_names_zh.json")
 
 
 @pytest.fixture
 def no_amap(monkeypatch):
     monkeypatch.setattr(geocode, "regeo_from_wgs84", lambda *a, **k: None)
+
+
+def _offline_hit(monkeypatch, hit):
+    monkeypatch.setattr(geocode.rg, "search", lambda coords: [hit])
+
+
+def _model_reply(monkeypatch, reply):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "k")
+    monkeypatch.setattr(geocode, "localize_admin", partial(geo_names.localize_admin, invoke=lambda p: reply))
 
 
 def test_admin_keys_match_amap_parser():
@@ -27,9 +46,9 @@ def test_amap_hit_skips_offline(monkeypatch):
     amap = {key: "" for key in ADMIN_KEYS} | {"province": "北京市", "city": "北京市"}
     monkeypatch.setattr(geocode, "regeo_from_wgs84", lambda *a, **k: amap)
     monkeypatch.setattr(geocode.rg, "search", lambda *a, **k: pytest.fail("offline called"))
+    _model_reply(monkeypatch, {"country": "x", "province": "x", "city": "x", "district": "x"})
     admin = reverse_geocode_wgs84(39.99, 116.48)
-    assert admin["source"] == "amap"
-    assert admin["province"] == "北京市"
+    assert admin == {**amap, "country": "中国", "province": "北京市", "source": "amap"}
 
 
 def test_offline_used_when_amap_misses(no_amap):
@@ -41,6 +60,50 @@ def test_offline_used_when_amap_misses(no_amap):
     assert admin["city"] == "Kyōto Shi"
     assert admin["district"] == "Arashiyama"
     assert admin["formatted_address"] == "Kyōto Shi, Kyoto, Arashiyama, Japan"
+
+
+def test_offline_localized_to_chinese(no_amap, monkeypatch):
+    _model_reply(monkeypatch, {"country": "日本", "province": "京都府", "city": "京都市", "district": "岚山"})
+    admin = reverse_geocode_wgs84(*KYOTO)
+    assert set(admin) == set(ADMIN_KEYS) | {"source", "name_en"}
+    assert (admin["country"], admin["province"], admin["city"], admin["district"]) == ("日本", "京都府", "京都市", "岚山")
+    assert admin["formatted_address"] == "日本京都府京都市岚山"
+    assert admin["name_en"]["city"] == "Kyōto Shi" and admin["source"] == "reverse_geocode"
+
+
+def test_tokyo_ward_aligned_without_model(no_amap, monkeypatch):
+    _offline_hit(monkeypatch, YUSHIMA)
+    admin = reverse_geocode_wgs84(35.7, 139.77)
+    assert (admin["province"], admin["city"], admin["district"]) == ("Tokyo", "Tokyo", "Bunkyō-ku")
+
+
+def test_tokyo_ward_aligned_with_model(no_amap, monkeypatch):
+    _offline_hit(monkeypatch, YUSHIMA)
+    _model_reply(monkeypatch, {"country": "日本", "province": "东京都", "city": "东京都", "district": "文京区"})
+    admin = reverse_geocode_wgs84(35.7, 139.77)
+    assert (admin["country"], admin["province"], admin["city"], admin["district"]) == ("日本", "东京都", "东京都", "文京区")
+    assert admin["name_en"] == {"country": "Japan", "province": "Tokyo", "city": "Tokyo", "district": "Bunkyō-ku"}
+
+
+@pytest.mark.parametrize("county", ["Chūō Ku", "Minato-Ku"])
+def test_tokyo_ward_suffixes(no_amap, monkeypatch, county):
+    _offline_hit(monkeypatch, {**YUSHIMA, "county": county})
+    assert reverse_geocode_wgs84(35.7, 139.77)["city"] == "Tokyo"
+
+
+def test_non_tokyo_ward_keeps_levels(no_amap, monkeypatch):
+    _offline_hit(monkeypatch, {"city": "Sakai", "state": "Osaka", "county": "Sakai-ku", "country": "Japan"})
+    admin = reverse_geocode_wgs84(34.57, 135.48)
+    assert (admin["city"], admin["district"]) == ("Sakai-ku", "Sakai")
+
+
+def test_tokyo_wards_match_at_city_level(no_amap, monkeypatch):
+    admins = []
+    for hit in (YUSHIMA, SHIBUYA):
+        _offline_hit(monkeypatch, hit)
+        admins.append(reverse_geocode_wgs84(35.7, 139.7))
+    out = admin_similarity(*admins)
+    assert (out["admin_sim"], out["match_level"]) == (0.70, "city")
 
 
 def test_exif_meta_kyoto_falls_back_to_offline(tmp_path, no_amap):

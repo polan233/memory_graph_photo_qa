@@ -203,7 +203,7 @@ OFFLINE_ADMIN = canonical_admin(
 def test_address_unit_from_admin():
     node = ExplorerNode(1, 1, {"location": {"admin": OFFLINE_ADMIN | {"formatted_address": ""}}})
     units = [u for u in context_units_from_node(node) if u["unit_type"] == "address"]
-    assert [(u["alias_kind"], u["text"]) for u in units] == [("location", "Japan Kyoto Kyōto Shi Arashiyama")]
+    assert [(u["alias_kind"], u["text"]) for u in units] == [(None, "Japan Kyoto Kyōto Shi Arashiyama")]
     assert not [u for u in context_units_from_node(ExplorerNode(2, 2, {"location": {"admin": {}}})) if u["unit_type"] == "address"]
 
 

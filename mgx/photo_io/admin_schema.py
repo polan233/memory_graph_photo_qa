@@ -8,12 +8,16 @@ Levels, coarse to fine:
   township  乡镇街道，code `towncode`
   street    街道/路名
   place     建筑/AOI/POI 名（`building` > `aoi_name` > `poi_name`）
-The other `ADMIN_KEYS` are detail fields; `source` names the geocoder. Names keep the source's language.
+The other `ADMIN_KEYS` are detail fields; `source` names the geocoder. Names are Simplified Chinese
+(offline names are localized by `mgx.photo_io.geo_names`; romanized when that fails).
+Optional nested field:
+  name_en   {country, province, city, district}: original romanized names from the offline source
 
 Per-source mapping (`source` is `amap` | `reverse_geocode`):
   amap             native addressComponent (province/city/district/adcode/township/towncode/street/building/aoi/poi)
   reverse_geocode  state -> province, county -> city, city (nearest populated place) -> district when county
-                   exists else city; no codes, township, street or place
+                   exists else city; Tokyo special wards (county `*-ku`) -> city = state, district = ward;
+                   no codes, township, street or place
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ ADMIN_KEYS = (
     "business_area", "poi_name", "aoi_name", "aoi_id",
 )
 ADMIN_LEVELS = ("country", "province", "city", "district", "township", "street", "place")
+NAME_EN_KEYS = ("country", "province", "city", "district")
 PLACE_KEYS = ("building", "aoi_name", "poi_name")
 
 
@@ -33,7 +38,10 @@ def canonical_admin(raw: dict, source: str) -> dict:
         admin["country"] = "中国"
     if not admin["province"]:
         admin["province"] = admin["city"]
-    return {**admin, "source": source}
+    admin["source"] = source
+    if isinstance(raw.get("name_en"), dict):
+        admin["name_en"] = {key: str(raw["name_en"].get(key) or "").strip() for key in NAME_EN_KEYS}
+    return admin
 
 
 def admin_place(admin: dict) -> str:

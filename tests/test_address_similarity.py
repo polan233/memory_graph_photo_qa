@@ -53,6 +53,11 @@ def test_offline_japan_vs_amap_china():
     assert out["admin_sim"] == 0.0 and out["mismatch"]
 
 
+def test_same_province_name_in_other_country_is_mismatch():
+    out = admin_similarity(offline("Punjab", "Lahore", "", "Pakistan"), offline("Punjab", "Amritsar", "", "India"))
+    assert (out["admin_sim"], out["match_level"], out["mismatch"]) == (0.0, "country", True)
+
+
 def test_weight_env_override(monkeypatch):
     monkeypatch.setenv("EXPLORER_ADMIN_WEIGHT_CITY", "0.6")
     assert admin_similarity(KYOTO, offline("Kyoto", "Kyōto Shi", "Gion"))["admin_sim"] == 0.6
@@ -96,7 +101,7 @@ def test_edge_mismatch_props_and_mixed_sources(tmp_path):
     conn, (a, b) = _nodes(tmp_path, [{"admin": HUANGPU}, {"admin": KYOTO}])
     edge_builders.build_address_edge(conn, a, b, {})
     assert _edges(conn) == [(0.0, {
-        "match_level": "province", "matched_field": "province", "sources": ["amap", "reverse_geocode"],
+        "match_level": "country", "matched_field": "country", "sources": ["amap", "reverse_geocode"],
     })]
 
 
