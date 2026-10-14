@@ -56,6 +56,13 @@ def test_reply_without_group_keys_counts_as_failure():
     assert "shared" in missing_groups(out)
 
 
+def test_partial_reply_counts_as_failure():
+    responses = {SHARED_PROMPT: {"caption": "c"}, OCR_PROMPT: {"all_text": "牌"}}
+    out = extract_missing(IMG, {}, invoke=_invoke(responses, []))
+    assert "caption" not in out and "all_text" not in out
+    assert {"shared", "ocr"} <= set(missing_groups(out))
+
+
 def test_only_missing_groups_are_called():
     cached = {k: v for k, v in FULL.items() if k != "environment"}
     cached["objects"] = "杯\n碗"
