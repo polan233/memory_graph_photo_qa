@@ -28,6 +28,7 @@ class QwenEngine:
         self.client = OpenAI(
             api_key=os.environ["DASHSCOPE_API_KEY"],
             base_url=os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            max_retries=0,
         )
 
     def generate(self, text: str, image: Union[str, Sequence[str], None] = None, temperature: float = 0.3) -> str:
@@ -121,10 +122,14 @@ def invoke_json_with_backoff(
     max_delay: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Optional[Any]:
-    """Parsed JSON, or None after `max_attempts` failures; content-filter errors are not retried."""
+    """Parsed JSON, or None after `max_attempts` failures; content-filter and client config errors are not retried."""
+    from openai import AuthenticationError, BadRequestError, NotFoundError, PermissionDeniedError
+
     for attempt in range(max_attempts):
         try:
             parsed = _parse_json(engine.generate(prompt_text, image=image))
+        except (NotFoundError, AuthenticationError, PermissionDeniedError, BadRequestError):
+            return None
         except Exception as exc:
             if _is_content_filter_error(exc):
                 return None

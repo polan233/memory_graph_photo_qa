@@ -1,4 +1,8 @@
-from mgx.llm import invoke_json_with_backoff
+import httpx
+import openai
+import pytest
+
+from mgx.llm import QwenEngine, invoke_json_with_backoff
 
 
 class _Engine:
@@ -43,3 +47,26 @@ def test_content_filter_is_not_retried():
     engine = _Engine([RuntimeError("data_inspection_failed")])
     assert invoke_json_with_backoff(engine, "p", sleep=lambda s: None) is None
     assert engine.calls == 1
+
+
+def _status_error(cls, status):
+    response = httpx.Response(status, request=httpx.Request("POST", "http://x"))
+    return cls("err", response=response, body=None)
+
+
+@pytest.mark.parametrize("cls,status", [
+    (openai.NotFoundError, 404),
+    (openai.AuthenticationError, 401),
+    (openai.PermissionDeniedError, 403),
+    (openai.BadRequestError, 400),
+])
+def test_client_errors_are_not_retried(cls, status):
+    delays = []
+    engine = _Engine([_status_error(cls, status), '{"a": 1}'])
+    assert invoke_json_with_backoff(engine, "p", sleep=delays.append) is None
+    assert engine.calls == 1 and delays == []
+
+
+def test_engine_disables_sdk_retries(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "k")
+    assert QwenEngine().client.max_retries == 0
