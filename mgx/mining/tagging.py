@@ -73,7 +73,7 @@ def _model_tags(payload: dict, cache_file: Path, invoke: Invoke) -> dict | None:
     if not any(fields.values()):
         return {"location": [], "event": []}
     data = invoke(TAG_PROMPT.format(**fields))
-    if not (isinstance(data, dict) and {"location", "event"} & data.keys()):
+    if not (isinstance(data, dict) and {"location", "event"} <= data.keys()):
         return None
     tags = {"location": _tag_list(data.get("location")), "event": _tag_list(data.get("event"))}
     tmp = cache_file.with_name(cache_file.name + ".tmp")

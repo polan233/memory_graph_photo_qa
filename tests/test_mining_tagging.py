@@ -84,6 +84,13 @@ def test_keyless_tag_reply_counts_as_failure(tmp_path):
     assert not (tmp_path / "tags" / "1.json").exists()
 
 
+def test_reply_missing_one_tag_key_counts_as_failure(tmp_path):
+    conn = _graph(tmp_path, {1: BEACH})
+    stats = generate_tags(conn, cache_dir=tmp_path / "tags", invoke=lambda p: {"location": ["海边"]})
+    assert stats["failed"] == 1 and stats["location"] == 0
+    assert not (tmp_path / "tags" / "1.json").exists()
+
+
 def test_empty_inputs_skip_model_call(tmp_path):
     conn = _graph(tmp_path, {1: {"ai_time": ""}})
     stats = generate_tags(conn, cache_dir=tmp_path / "tags", invoke=lambda p: pytest.fail("no call expected"))
