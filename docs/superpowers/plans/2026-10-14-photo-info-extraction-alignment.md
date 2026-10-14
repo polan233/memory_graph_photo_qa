@@ -17,7 +17,7 @@
 - 四次提取与打标签调用：指数退避从 1 秒起翻倍、单次上限 60 秒、最多 10 次、内容审核错误不重试；失败的调用不写字段，不阻断其他调用和照片
 - 缓存键不存在 = 未成功，下次补抽；键存在但为空 = 模型判断为空，不重抽
 - 语义边权 = embedding 余弦，不乘系数；`environment_edge` 阈值同 `ai_event_edge`；OCR 不建边
-- 标签 `alias_kind` 只有 `time`、`location`、`event`；人物读人脸聚类，名字「人物#1」「人物#2」……按人脸数从多到少
+- 标签 `alias_kind` 只有 `time`、`location`、`event`；人物读人脸聚类，名字「人物#1」「人物#2」……按照片数从多到少
 - 自动时段默认 `EVOLVING_SEGMENT_WINDOW=5`、`EVOLVING_SEGMENT_RATIO=10`、`EVOLVING_SEGMENT_MIN_HOURS=6`、`EVOLVING_SEGMENT_MAX_HOURS=168`；少于 30 个间隔时固定 48 小时
 - 图谱滑窗文本模型 `TOPIC_TEXT_MODEL`，默认 `qwen3-max`
 - 用户规则：代码简洁，不写冗余 try/except；已有流水线里为不阻断后续阶段而捕获的异常保持原样
