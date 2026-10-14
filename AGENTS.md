@@ -19,7 +19,7 @@
 
 ## 和另外两个仓库的关系
 
-- `/Users/polan/PersonalizedMemoryAgemt`：生产后端。地点边用行政区层级权重。本仓的 `address_edge` 仍是 `location.full` 的文本相似度，层级权重没有迁。
+- `/Users/polan/PersonalizedMemoryAgemt`：生产后端，只读参考。本仓的 `address_edge` 已按用户要求迁了生产仓的行政区层级权重（`mgx/graph/address_similarity.py`），算在统一行政区字典（`mgx/photo_io/admin_schema.py`）上，高德与离线来源同一套计算；两端任一没有行政区时退回 `location.full` 文本相似度。地名不翻译，同一个中国地点被高德（中文）和离线（罗马字）分别解析时比不上，因为只有高德无结果才用离线，很少出现。
 - `/Users/polan/OmniQuery`：baseline 的 prompt 与滑窗来源。本仓已经删掉 theme tag 和 composite 的 `theme`。不要再从那边拷 theme。
 
 禁止 `from memory_agent.*`、`from src.*`、`from visualize.*`。
@@ -57,8 +57,8 @@ memory_graph_experiment/
 | 文档 | 内容 |
 | --- | --- |
 | `.claude/wikis/local-memory_graph_experiment/overview.md` | 架构总览 |
-| `systems/photo-ingest.md` | EXIF 与高德 |
-| `systems/memory-graph.md` | 边，含地点边不是层级权重 |
+| `systems/photo-ingest.md` | EXIF、高德、统一行政区字典 |
+| `systems/memory-graph.md` | 边，含地点边的行政区层级权重 |
 | `systems/knowledge-mining.md` | pattern 与 `knowledge_type='baseline'` |
 | `systems/omniquery-baseline.md` | `baseline.db` |
 | `traces/ingest-to-graph.md` | 从目录到图 |
@@ -109,7 +109,7 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 
 1. 只改任务相关文件。匹配现有的 `mgx.*` 布局。
 2. 不要为了少写两行去加空的 try/except。已有流水线里为了不阻断后续阶段而捕获的异常，保持原样。
-3. 地点边如果要改成行政区层级，那是单独一件事，不要顺手塞进 baseline。
+3. 地点相关的计算（边、挖掘维度、时段命名、证据、检索）只读统一行政区字典的键，不按来源分支，也不要顺手塞进 baseline。
 4. 工作区里可能还有未提交的高德文件（`mgx/photo_io/amap_regeo.py`、`exif_meta.py`、`requirements.txt` 等）。提交时分开，不要跟无关实验改动打在一起。
 
 ## 下一步（尚未实现）

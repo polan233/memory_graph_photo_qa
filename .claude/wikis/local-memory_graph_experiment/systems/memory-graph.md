@@ -36,7 +36,17 @@ run.db + cache/faces + cache/vlm
   → graph.db
 ```
 
-`build_address_edge`（`edge_builders.py:96`）用 `location.full` 的文本向量相似度。节点里可以有高德行政区 JSON，边权重不用省/市/区/街道/POI 层级。生产仓 `memory_agent` 的 `admin_similarity` 没有迁进来。
+`location.admin` 是统一的行政区字典（`mgx/photo_io/admin_schema.py`，见 `photo-ingest.md`）。`build_graph_for_run` 读 run.db 时用 `canonical_admin` 规整一遍，老 run 缺键的补空串，没有 `source` 的按 `amap` 处理。
+
+`build_address_edge`（`edge_builders.py`）：
+
+- 两个节点都有可用的行政区（province 非空）时，用 `mgx/graph/address_similarity.py` 的 `admin_similarity` 按层级算权重，从生产仓 `memory_agent/utils/address_admin_similarity.py` 迁来。从粗到细逐级比较，取最细的一致层级：country 0.25、province 0.5、city 0.70、district 0.85、township 0.90、street 0.95、place 1.0。district 先比 `adcode` 再比名字，township 先比 `towncode` 再比名字，place 取 building > aoi_name > poi_name。比较前去空白、转小写。省不同直接 0.0（`mismatch`），照常走 `edge_min_weight("address_edge")`，默认 0 所以也会落边。每级权重可用 `EXPLORER_ADMIN_WEIGHT_<LEVEL>` 覆盖
+- `props_json`：`match_level`、`matched_field`（如 `adcode`、`district`、`building/aoi/poi`）、`city`、`district`、`adcode`（取左节点、为空再取右节点的规整值），`sources` 为两端 `source` 去重排序
+- 任一端没有行政区时，退回原来的 `location.full` 文本向量相似度，无 props
+
+高德和离线来源走同一套比较，没有按来源分支。同一个中国地点，高德给中文名，离线给英文/罗马字，两者比不上，会被当成不同省；只有高德无结果时才用离线，所以很少出现。
+
+逐级比较有个迁移来的特性：country 检查排在 province 之前，但起点已是 province，所以 country 0.25 实际取不到；两端 province 同名而 country 不同时得 0.5。
 
 `person_edge` 比较人脸 embedding，低于 0.5 不落边。验收里出现过最大余弦 0.486、因此 0 条 person 边，这是阈值行为，不是构图失败。
 
@@ -44,9 +54,10 @@ run.db + cache/faces + cache/vlm
 
 - `mgx/graph/schema.py`
 - `mgx/graph/edge_builders.py`
+- `mgx/graph/address_similarity.py`
 - `mgx/graph/repository.py`
 - `mgx/graph/viz.py`（`expand_graph`、`graph_stats`）
-- 测试：`tests/test_build_graph.py`、`tests/test_object_edge.py`、`tests/test_semantic_edges.py`、`tests/test_graph_schema_no_sam.py`
+- 测试：`tests/test_build_graph.py`、`tests/test_address_similarity.py`、`tests/test_object_edge.py`、`tests/test_semantic_edges.py`、`tests/test_graph_schema_no_sam.py`
 
 ## Dependencies
 

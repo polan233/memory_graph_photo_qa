@@ -12,7 +12,7 @@
 
 - [照片入库](systems/photo-ingest.md)：扫描、manifest、EXIF、高德逆地理、`run.db`
 - [流水线](systems/pipeline.md)：ingest → face → VLM → build → mining，进度写 `progress.json`
-- [记忆图谱](systems/memory-graph.md)：`graph.db` 节点与边；地点边是地址全文向量，不是行政区层级
+- [记忆图谱](systems/memory-graph.md)：`graph.db` 节点与边；地点边按统一行政区字典的层级加权，没有行政区时退回地址全文向量
 - [知识挖掘](systems/knowledge-mining.md)：time/location/event 标签、巩固、Stable/Contextual/Evolving、`knowledge_type='baseline'`
 - [OmniQuery baseline](systems/omniquery-baseline.md)：读图谱 VLM 缓存 + 滑窗，写入 `baseline.db`
 - [检索](systems/retrieval.md)：自然语言检索照片

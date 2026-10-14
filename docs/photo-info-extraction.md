@@ -192,6 +192,8 @@ EXIF、高德、人脸、照片向量、地点边层级、`TOPIC_TEXT_MODEL`、b
 
 注：逆地理后来另行加了回退链（高德 → 离线 `reverse_geocode`），不属于本次改动，见 wiki `systems/photo-ingest.md`。
 
+注：地点边层级后来按用户要求单独改成了行政区层级权重，见 wiki `systems/memory-graph.md`。
+
 ## 验收
 
 离线单测（`MGX_SKIP_EMBEDDING=1`，模型调用全部打桩）：

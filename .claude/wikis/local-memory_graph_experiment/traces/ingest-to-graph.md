@@ -8,7 +8,7 @@
 
 1. `python scripts/ingest_photos.py --photo-dir "/Volumes/Dockcase 2t/long-photo" --limit 20 --seed 42`  
    创建 `data/runs/<run_id>/run_manifest.json` 与 `run.db`。
-2. 每张照片：`extract_photo_metadata` 读 EXIF。有 GPS 时 `_address_from_gps` 调高德，把 `address_full` 与 `address_admin_json` 写入 `photos`。
+2. 每张照片：`extract_photo_metadata` 读 EXIF。有 GPS 时 `_address_from_gps` 调 `reverse_geocode_wgs84`（高德 → 离线 `reverse_geocode`），把 `address_full` 与统一行政区字典 `address_admin_json` 写入 `photos`。
 3. `run_face_detect(run_id)` 写 `cache/faces/`。
 4. `run_vlm_semantics(run_id)` 每张照片四次 VLM：共享四字段、objects、environment 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`），写 `cache/vlm/`。失败的调用不写字段，重跑时只补缺的。到这一步为止是「信息提取」，OmniQuery baseline 也读这份缓存。
 5. `python scripts/build_graph.py --run-id <run_id>`  
