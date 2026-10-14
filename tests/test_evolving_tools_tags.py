@@ -47,6 +47,7 @@ def test_time_segments_come_from_exif(tmp_path):
         ("2025-08-01 杭州市", 3, ["杭州市"]),
     ]
     assert _resolve_photo_ids("2025-07-12 厦门市", conn) == {1, 2, 3, 4}
+    assert _resolve_photo_ids("2025-08", conn) == {5, 6, 7}
     plan = suggest_exploration_plan(conn, {"min_photos": 3})
     assert plan["total_pairs"] == 1
     assert (plan["same_point"][0]["alias_a"], plan["same_point"][0]["alias_b"]) == ("2025-07-12 厦门市", "2025-08-01 杭州市")

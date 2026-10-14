@@ -105,12 +105,7 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
         return set()
     spec = spec.strip()
 
-    # 1. Automatic segment name (from list_time_segments)
-    segment_ids = _segment_photo_ids(conn).get(spec)
-    if segment_ids:
-        return set(segment_ids)
-
-    # 2. Pure year "2025"
+    # 1. Pure year "2025"
     if spec.isdigit() and len(spec) == 4:
         rows = conn.execute(
             "SELECT photo_id FROM nodes WHERE type='memory' "
@@ -119,7 +114,7 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
         ).fetchall()
         return {int(row["photo_id"]) for row in rows if row["photo_id"] is not None}
 
-    # 3. YYYY-MM format "2025-03"
+    # 2. YYYY-MM format "2025-03"
     if "-" in spec and not spec.startswith("-"):
         parts = spec.split("-", 1)
         if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
@@ -132,7 +127,7 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
             ).fetchall()
             return {int(row["photo_id"]) for row in rows if row["photo_id"] is not None}
 
-    # 4. Pure month "03"
+    # 3. Pure month "03"
     if spec.isdigit() and len(spec) == 2:
         rows = conn.execute(
             "SELECT photo_id FROM nodes WHERE type='memory' "
@@ -141,7 +136,7 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
         ).fetchall()
         return {int(row["photo_id"]) for row in rows if row["photo_id"] is not None}
 
-    # 5. YYYY_H1 / YYYY_H2 half-year
+    # 4. YYYY_H1 / YYYY_H2 half-year
     if "_H" in spec and len(spec) == 7:
         year_str, half = spec.split("_H", 1)
         if year_str.isdigit() and half in ("1", "2"):
@@ -156,7 +151,7 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
             ).fetchall()
             return {int(row["photo_id"]) for row in rows if row["photo_id"] is not None}
 
-    # 5b. YYYY春/夏/秋/冬 season format "2025冬"
+    # 4b. YYYY春/夏/秋/冬 season format "2025冬"
     if len(spec) == 5 and spec[:4].isdigit() and spec[4:] in ("春", "夏", "秋", "冬"):
         y = int(spec[:4])
         season = spec[4:]
@@ -183,7 +178,7 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
             ).fetchall()
         return {int(row["photo_id"]) for row in rows if row["photo_id"] is not None}
 
-    # 6. YYYY-MM:YYYY-MM range format
+    # 5. YYYY-MM:YYYY-MM range format
     if ":" in spec and not spec.startswith(":") and "-" in spec:
         parts = spec.split(":", 1)
         if len(parts) == 2:
@@ -205,7 +200,8 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
                 ).fetchall()
                 return {int(row["photo_id"]) for row in rows if row["photo_id"] is not None}
 
-    return set()
+    # 6. Automatic segment name (from list_time_segments)
+    return set(_segment_photo_ids(conn).get(spec, set()))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -763,28 +759,12 @@ def suggest_exploration_plan(conn, args):
                 "granularity": granularity,
             })
 
-    # 3. Compute quick divergence on location_city for top-3 pairs per granularity
-    #    (expensive to compute all, so only for sorting)
-    def _quick_divergence(a_alias, b_alias):
-        ids_a = _resolve_photo_ids(a_alias, conn)
-        ids_b = _resolve_photo_ids(b_alias, conn)
-        if not ids_a or not ids_b:
-            return 0.0
-        cnt_a = _extract_counts(ids_a, "location_city", conn)
-        cnt_b = _extract_counts(ids_b, "location_city", conn)
-        all_keys = set(cnt_a.keys()) | set(cnt_b.keys())
-        total_a = sum(cnt_a.values())
-        total_b = sum(cnt_b.values())
-        divergence = 0.0
-        for k in all_keys:
-            pa = cnt_a.get(k, 0) / max(total_a, 1)
-            pb = cnt_b.get(k, 0) / max(total_b, 1)
-            divergence += abs(pa - pb)
-        return divergence / 2.0  # normalize to 0-1
-
-    # sort pairs by divergence within each granularity group
+    # 3. Quick location_city divergence, used for sorting within each granularity group
+    segment_ids = {s["alias"]: s["photo_ids"] for s in segments}
     for p in pairs:
-        p["divergence_hint"] = round(_quick_divergence(p["alias_a"], p["alias_b"]), 3)
+        p["divergence_hint"] = round(
+            _quick_divergence_by_ids(segment_ids[p["alias_a"]], segment_ids[p["alias_b"]], conn), 3
+        )
 
     same_point = sorted(
         [p for p in pairs if p["granularity"].startswith("same_point")],
