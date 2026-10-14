@@ -6,7 +6,7 @@ import json
 import os
 import re
 import time
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
 
@@ -109,3 +109,28 @@ def invoke_engine_json(
         if attempt < max_retries - 1:
             time.sleep(retry_delay)
     return {"json": None, "raw": raw[:20000]}
+
+
+def invoke_json_with_backoff(
+    engine: QwenEngine,
+    prompt_text: str,
+    *,
+    image: Union[str, Sequence[str], None] = None,
+    max_attempts: int = 10,
+    base_delay: float = 1.0,
+    max_delay: float = 60.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Optional[Any]:
+    """Parsed JSON, or None after `max_attempts` failures; content-filter errors are not retried."""
+    for attempt in range(max_attempts):
+        try:
+            parsed = _parse_json(engine.generate(prompt_text, image=image))
+        except Exception as exc:
+            if _is_content_filter_error(exc):
+                return None
+            parsed = None
+        if parsed is not None:
+            return parsed
+        if attempt < max_attempts - 1:
+            sleep(min(base_delay * 2**attempt, max_delay))
+    return None
