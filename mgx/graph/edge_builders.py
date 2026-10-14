@@ -109,7 +109,7 @@ def build_address_edge(
         if normalize_text(l_full) and normalize_text(r_full):
             insert_edge(conn, "address_edge", left.node_id, right.node_id, text_similarity(l_full, r_full, text_cache))
         return
-    props = {k: result[k] for k in ("match_level", "matched_field", "city", "district", "adcode") if k in result}
+    props = {k: result[k] for k in ("match_level", "matched_field", "mismatch", "city", "district", "adcode") if k in result}
     props["sources"] = sorted({a["source"] for a in (l_admin, r_admin) if a.get("source")})
     insert_edge(conn, "address_edge", left.node_id, right.node_id, result["admin_sim"], props)
 

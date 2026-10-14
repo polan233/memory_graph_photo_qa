@@ -89,6 +89,15 @@ def test_legacy_admin_canonicalized_on_read(tmp_path, monkeypatch):
     assert empty == {}
 
 
+def test_empty_stored_admin_stays_empty(tmp_path, monkeypatch):
+    run_id = _setup_run(tmp_path, monkeypatch)
+    _set_admin(run_id, tmp_path, {1: {}, 2: {"province": "", "source": "amap"}})
+    out = build_graph_for_run(run_id, data_root=tmp_path)
+    assert [p["location"]["admin"] for p in _payloads(out["db_path"])] == [{}, {}]
+    units = sqlite3.connect(out["db_path"]).execute("SELECT COUNT(*) FROM context_text_units WHERE unit_type='address'")
+    assert units.fetchone()[0] == 0
+
+
 def test_offline_admins_get_district_address_edge(tmp_path, monkeypatch):
     run_id = _setup_run(tmp_path, monkeypatch)
     kyoto = canonical_admin(

@@ -103,8 +103,15 @@ def test_edge_mismatch_props_and_mixed_sources(tmp_path):
     conn, (a, b) = _nodes(tmp_path, [{"admin": HUANGPU}, {"admin": KYOTO}])
     edge_builders.build_address_edge(conn, a, b, {})
     assert _edges(conn) == [(0.0, {
-        "match_level": "country", "matched_field": "country", "sources": ["amap", "reverse_geocode"],
+        "match_level": "country", "matched_field": "country", "mismatch": True, "sources": ["amap", "reverse_geocode"],
     })]
+
+
+def test_edge_country_level_match_has_no_mismatch(tmp_path):
+    conn, (a, b) = _nodes(tmp_path, [{"admin": HUANGPU}, {"admin": amap("福建省", "厦门市", "思明区", "350203")}])
+    edge_builders.build_address_edge(conn, a, b, {})
+    [(weight, props)] = _edges(conn)
+    assert weight == 0.25 and props["match_level"] == "country" and "mismatch" not in props
 
 
 def test_edge_mismatch_dropped_by_min_weight(tmp_path, monkeypatch):

@@ -82,6 +82,7 @@ def test_tokyo_ward_aligned_with_model(no_amap, monkeypatch):
     _model_reply(monkeypatch, {"country": "日本", "province": "东京都", "city": "东京都", "district": "文京区"})
     admin = reverse_geocode_wgs84(35.7, 139.77)
     assert (admin["country"], admin["province"], admin["city"], admin["district"]) == ("日本", "东京都", "东京都", "文京区")
+    assert admin["formatted_address"] == "日本东京都文京区"
     assert admin["name_en"] == {"country": "Japan", "province": "Tokyo", "city": "Tokyo", "district": "Bunkyō-ku"}
 
 
