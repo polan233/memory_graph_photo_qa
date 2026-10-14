@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from mgx.concurrency import thread_map
 from mgx.config import CACHE_ROOT_PATH, DATA_ROOT
 from mgx.photo_io.db import connect_run_db, count_photos, upsert_photo
 from mgx.photo_io.embedding import embedding_json_for_jpeg
@@ -26,17 +27,21 @@ def ingest_run(run_id: str, *, data_root: Path | None = None) -> dict:
     run_db_path = base / "run.db"
     jpeg_dir = _cache_jpeg_dir(run_id, data_root=root)
 
+    def prepare(entry: dict) -> tuple[Path, dict, Path, str | None]:
+        source = Path(entry["path"]).expanduser().resolve()
+        meta = extract_photo_metadata(source)
+        jpeg_path = ensure_jpeg_preview(source, jpeg_dir)
+        return source, meta, jpeg_path, embedding_json_for_jpeg(jpeg_path)
+
+    entries = manifest.get("photos") or []
+    prepared = thread_map(prepare, entries)
+
     conn = connect_run_db(run_db_path)
     try:
-        for entry in manifest.get("photos") or []:
-            photo_id = int(entry["id"])
-            source = Path(entry["path"]).expanduser().resolve()
-            meta = extract_photo_metadata(source)
-            jpeg_path = ensure_jpeg_preview(source, jpeg_dir)
-            emb_json = embedding_json_for_jpeg(jpeg_path)
+        for entry, (source, meta, jpeg_path, emb_json) in zip(entries, prepared):
             upsert_photo(
                 conn,
-                photo_id=photo_id,
+                photo_id=int(entry["id"]),
                 path=str(source),
                 jpeg_path=str(jpeg_path),
                 exif_time=meta.get("exif_time"),

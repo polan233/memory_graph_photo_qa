@@ -40,6 +40,35 @@ def test_ingest_smoke_writes_run_db(tmp_path, monkeypatch):
     assert row["embedding_json"] is None
 
 
+def test_ingest_keeps_per_photo_metadata_when_lookups_finish_out_of_order(tmp_path, monkeypatch):
+    import time
+
+    from mgx.photo_io import ingest
+
+    monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
+    monkeypatch.delenv("MGX_CONCURRENCY", raising=False)
+    photos = []
+    for i in range(3):
+        photos.append(tmp_path / f"p{i}.jpg")
+        _write_min_jpeg(photos[-1])
+
+    def fake_meta(path):
+        i = int(path.stem[1:])
+        time.sleep(0.1 * (3 - i))
+        return {"exif_time": f"2024-01-0{i + 1}T00:00:00", "address_full": path.stem}
+
+    monkeypatch.setattr(ingest, "extract_photo_metadata", fake_meta)
+    run_id = create_run(photos, data_root=tmp_path)
+    out = ingest_run(run_id, data_root=tmp_path)
+
+    conn = sqlite3.connect(out["run_db"])
+    rows = conn.execute("SELECT id, path, exif_time, address_full FROM photos ORDER BY id").fetchall()
+    conn.close()
+    assert rows == [
+        (i + 1, str(photos[i].resolve()), f"2024-01-0{i + 1}T00:00:00", f"p{i}") for i in range(3)
+    ]
+
+
 def test_ingest_heic_creates_jpeg_cache(tmp_path, monkeypatch):
     pytest = __import__("pytest")
     pillow_heif = pytest.importorskip("pillow_heif")
