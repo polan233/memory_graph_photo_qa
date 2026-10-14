@@ -69,6 +69,30 @@ def test_ingest_keeps_per_photo_metadata_when_lookups_finish_out_of_order(tmp_pa
     ]
 
 
+def test_ingest_caps_workers_with_ingest_concurrency(tmp_path, monkeypatch):
+    from mgx.photo_io import ingest
+
+    monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
+    monkeypatch.setenv("NO_METADATA", "1")
+    monkeypatch.setenv("MGX_CONCURRENCY", "8")
+    seen = []
+
+    def fake_thread_map(fn, items, workers=None):
+        seen.append(workers)
+        return [fn(item) for item in items]
+
+    monkeypatch.setattr(ingest, "thread_map", fake_thread_map)
+    photo = tmp_path / "a.jpg"
+    _write_min_jpeg(photo)
+    run_id = create_run([photo], data_root=tmp_path)
+
+    monkeypatch.delenv("MGX_INGEST_CONCURRENCY", raising=False)
+    ingest_run(run_id, data_root=tmp_path)
+    monkeypatch.setenv("MGX_INGEST_CONCURRENCY", "1")
+    ingest_run(run_id, data_root=tmp_path)
+    assert seen == [3, 1]
+
+
 def test_ingest_heic_creates_jpeg_cache(tmp_path, monkeypatch):
     pytest = __import__("pytest")
     pillow_heif = pytest.importorskip("pillow_heif")

@@ -10,14 +10,14 @@ T = TypeVar("T")
 R = TypeVar("R")
 
 
-def max_workers() -> int:
-    return max(1, int(os.getenv("MGX_CONCURRENCY", "8")))
+def max_workers(env: str = "MGX_CONCURRENCY", default: int = 8) -> int:
+    return max(1, int(os.getenv(env, str(default))))
 
 
-def thread_map(fn: Callable[[T], R], items: Iterable[T]) -> list[R]:
+def thread_map(fn: Callable[[T], R], items: Iterable[T], workers: int | None = None) -> list[R]:
     """`[fn(x) for x in items]` with calls overlapped in threads; results keep input order."""
     items = list(items)
-    workers = min(max_workers(), len(items))
+    workers = min(workers or max_workers(), len(items))
     if workers <= 1:
         return [fn(item) for item in items]
     with ThreadPoolExecutor(max_workers=workers) as pool:

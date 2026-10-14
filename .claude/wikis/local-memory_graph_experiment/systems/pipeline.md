@@ -33,7 +33,7 @@ OCR 用百炼内置的通用文字识别 prompt（`Please output only the text c
 
 网络调用用 `mgx/concurrency.py` 的 `thread_map` 并发，`MGX_CONCURRENCY` 是每个线程池的 worker 上限（默认 8，设 1 时在调用线程里顺序执行）。`thread_map` 按输入顺序返回结果，所以输出、计数和写库顺序都和顺序执行一样。SQLite 连接只在创建它的线程里用：worker 只做模型调用和写自己那张照片的缓存文件，读库和写库都在调用线程。
 
-- `ingest`：每张照片的 EXIF 与高德、JPEG 预览、DashScope 图片向量在 worker 里做，`upsert_photo` 按 manifest 顺序在调用线程写。向量是 HTTP 调用，不是本地模型
+- `ingest`：每张照片的 EXIF 与高德、JPEG 预览、DashScope 图片向量在 worker 里做，`upsert_photo` 按 manifest 顺序在调用线程写。向量是 HTTP 调用，不是本地模型。worker 数由 `MGX_INGEST_CONCURRENCY`（默认 3）单独控制，不跟 `MGX_CONCURRENCY`，因为高德 key 的 QPS 上限通常很低
 - `vlm_semantics`：照片之间并发，每张照片缺的几次调用之间也并发（嵌套线程池），同一时刻最多约 4 × `MGX_CONCURRENCY` 个请求。每个 worker 只写自己的 `cache/vlm/<photo_id>.json`
 - `face_detect`：InsightFace 本地推理，保持顺序
 

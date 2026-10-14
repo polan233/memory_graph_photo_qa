@@ -29,3 +29,25 @@ def test_max_workers_default_and_floor(monkeypatch):
     assert max_workers() == 8
     monkeypatch.setenv("MGX_CONCURRENCY", "0")
     assert max_workers() == 1
+
+
+def test_max_workers_named_env_and_explicit_workers(monkeypatch):
+    monkeypatch.delenv("MGX_INGEST_CONCURRENCY", raising=False)
+    assert max_workers("MGX_INGEST_CONCURRENCY", 3) == 3
+    monkeypatch.setenv("MGX_INGEST_CONCURRENCY", "2")
+    assert max_workers("MGX_INGEST_CONCURRENCY", 3) == 2
+
+    monkeypatch.setenv("MGX_CONCURRENCY", "8")
+    active, peak = [0], [0]
+    lock = threading.Lock()
+
+    def work(_):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.05)
+        with lock:
+            active[0] -= 1
+
+    thread_map(work, range(8), workers=2)
+    assert peak[0] == 2

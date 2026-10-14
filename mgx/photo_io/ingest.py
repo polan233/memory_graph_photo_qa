@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from mgx.concurrency import thread_map
+from mgx.concurrency import max_workers, thread_map
 from mgx.config import CACHE_ROOT_PATH, DATA_ROOT
 from mgx.photo_io.db import connect_run_db, count_photos, upsert_photo
 from mgx.photo_io.embedding import embedding_json_for_jpeg
@@ -34,7 +34,7 @@ def ingest_run(run_id: str, *, data_root: Path | None = None) -> dict:
         return source, meta, jpeg_path, embedding_json_for_jpeg(jpeg_path)
 
     entries = manifest.get("photos") or []
-    prepared = thread_map(prepare, entries)
+    prepared = thread_map(prepare, entries, workers=max_workers("MGX_INGEST_CONCURRENCY", 3))
 
     conn = connect_run_db(run_db_path)
     try:

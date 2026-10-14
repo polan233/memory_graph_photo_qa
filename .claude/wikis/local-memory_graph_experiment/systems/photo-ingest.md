@@ -39,7 +39,7 @@
 - `MGX_DEFAULT_PHOTO_DIR`，默认 `/Volumes/Dockcase 2t/long-photo`
 - `MGX_DATA_ROOT`，默认 `data`
 - `AMAP_WEB_KEY`、`AMAP_REGEO_RADIUS`
-- `MGX_CONCURRENCY`（默认 8）：EXIF/高德、JPEG、图片向量按照片并发，`run.db` 仍在调用线程按 manifest 顺序写，见 `pipeline.md` 的「并发」
+- `MGX_INGEST_CONCURRENCY`（默认 3）：EXIF/高德、JPEG、图片向量按照片并发的 worker 数，不读 `MGX_CONCURRENCY`。每张照片调一次高德逆地理，高德 key 的 QPS 上限通常很低，所以单独压低。`run.db` 仍在调用线程按 manifest 顺序写，见 `pipeline.md` 的「并发」
 
 ## Dependencies
 
