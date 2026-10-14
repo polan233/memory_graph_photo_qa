@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
+from mgx.mining.labels import label_counts, photo_persons, photo_tags
+
 TOOL_NAMES = [
     "scan_time_patterns",
     "scan_location_patterns",
@@ -30,6 +32,14 @@ TOOL_NAMES = [
 # ═══════════════════════════════════════════════════════════════════════════
 # 扫描函数
 # ═══════════════════════════════════════════════════════════════════════════
+
+def _label_rows(by_photo: dict[int, list[str]]) -> list[dict]:
+    return [{"photo_id": pid, "val": label} for pid, labels in by_photo.items() for label in labels]
+
+
+def _total_photos(conn: sqlite3.Connection) -> int:
+    return max(conn.execute("SELECT COUNT(*) FROM nodes WHERE type='memory'").fetchone()[0], 1)
+
 
 def _scan_time_patterns(conn: sqlite3.Connection) -> dict:
     rows = conn.execute("SELECT payload_json FROM nodes WHERE type='memory'").fetchall()
@@ -86,11 +96,6 @@ def _scan_time_patterns(conn: sqlite3.Connection) -> dict:
         sdates = sorted(dates)
         date_range = {"start": sdates[0], "end": sdates[-1]}
 
-    alias_rows = conn.execute(
-        "SELECT text, COUNT(DISTINCT photo_id) AS cnt FROM context_text_units "
-        "WHERE unit_type='alias' AND alias_kind='time' GROUP BY text ORDER BY cnt DESC LIMIT 20"
-    ).fetchall()
-
     return {
         "total_photos": total,
         "date_range": date_range,
@@ -99,70 +104,40 @@ def _scan_time_patterns(conn: sqlite3.Connection) -> dict:
         "month_dist": dict(sorted(month_dist.items())),
         "weekday_vs_weekend": {"weekday": weekday_count, "weekend": weekend_count},
         "time_of_day": time_of_day,
-        "time_aliases_top": [{"label": r["text"], "count": r["cnt"]} for r in alias_rows],
+        "time_tags_top": [{"label": l, "count": c} for l, c in label_counts(photo_tags(conn, "time")).most_common(20)],
     }
 
 
 def _scan_location_patterns(conn: sqlite3.Connection) -> dict:
-    rows = conn.execute("SELECT payload_json FROM nodes WHERE type='memory'").fetchall()
     by_city: dict[str, int] = {}
-    by_ai_type: dict[str, int] = {}
-    cities: set[str] = set()
-
-    for r in rows:
-        payload = json.loads(r["payload_json"])
-        loc = payload.get("location") or {}
-        admin = loc.get("admin") or {}
-        city = admin.get("city", "")
+    for r in conn.execute("SELECT payload_json FROM nodes WHERE type='memory'").fetchall():
+        city = ((json.loads(r["payload_json"]).get("location") or {}).get("admin") or {}).get("city", "")
         if city:
             by_city[city] = by_city.get(city, 0) + 1
-            cities.add(city)
-        ai_loc = payload.get("ai_location", "")
-        if ai_loc and ai_loc.strip():
-            by_ai_type[ai_loc.strip()] = by_ai_type.get(ai_loc.strip(), 0) + 1
-
-    alias_rows = conn.execute(
-        "SELECT text, COUNT(DISTINCT photo_id) AS cnt FROM context_text_units "
-        "WHERE unit_type='alias' AND alias_kind='location' GROUP BY text ORDER BY cnt DESC LIMIT 20"
-    ).fetchall()
-
     return {
         "by_city": dict(sorted(by_city.items(), key=lambda x: -x[1])[:20]),
-        "by_ai_type": dict(sorted(by_ai_type.items(), key=lambda x: -x[1])[:30]),
-        "location_aliases_top": [{"label": r["text"], "count": r["cnt"]} for r in alias_rows],
-        "unique_cities": len(cities),
+        "by_ai_type": dict(label_counts(photo_tags(conn, "location")).most_common(30)),
+        "unique_cities": len(by_city),
     }
 
 
 def _scan_people_patterns(conn: sqlite3.Connection) -> dict:
-    rows = conn.execute(
-        "SELECT text, COUNT(DISTINCT photo_id) AS cnt FROM context_text_units "
-        "WHERE unit_type='alias' AND alias_kind='person' GROUP BY text ORDER BY cnt DESC"
-    ).fetchall()
-    total = conn.execute("SELECT COUNT(*) FROM nodes WHERE type='memory'").fetchone()[0]
-    total = max(total, 1)
+    counts = label_counts(photo_persons(conn))
+    total = _total_photos(conn)
     return {
-        "person_aliases_top": [
-            {"name": r["text"], "count": r["cnt"], "ratio": round(r["cnt"] / total, 3)}
-            for r in rows[:30]
-        ],
-        "total_distinct_people": len(rows),
+        "persons_top": [{"name": n, "count": c, "ratio": round(c / total, 3)} for n, c in counts.most_common(30)],
+        "total_distinct_people": len(counts),
     }
 
 
 def _scan_event_patterns(conn: sqlite3.Connection) -> dict:
-    rows = conn.execute(
-        "SELECT text, COUNT(DISTINCT photo_id) AS cnt FROM context_text_units "
-        "WHERE unit_type='ai_semantic' AND alias_kind='event' GROUP BY text ORDER BY cnt DESC"
-    ).fetchall()
-    total = conn.execute("SELECT COUNT(*) FROM nodes WHERE type='memory'").fetchone()[0]
-    total = max(total, 1)
+    by_photo = photo_tags(conn, "event")
+    total = _total_photos(conn)
     return {
         "event_labels_top": [
-            {"label": r["text"], "count": r["cnt"], "ratio": round(r["cnt"] / total, 3)}
-            for r in rows[:30]
+            {"label": l, "count": c, "ratio": round(c / total, 3)} for l, c in label_counts(by_photo).most_common(30)
         ],
-        "total_event_photos": sum(r["cnt"] for r in rows),
+        "total_event_photos": len(by_photo),
     }
 
 
@@ -218,7 +193,7 @@ def suggest_stable_exploration_plan(conn, args):
     activity_concentration = sum(cluster_ratios[:3]) if cluster_ratios else 0.0
 
     # Social concentration
-    top_people = people_data.get("person_aliases_top", [])
+    top_people = people_data.get("persons_top", [])
     social_concentration = sum(p["ratio"] for p in top_people[:3]) if top_people else 0.0
 
     # Time concentration
@@ -277,37 +252,15 @@ def _scan_activity_clusters(conn: sqlite3.Connection, args: dict) -> dict:
 
     drill_down = args.get("drill_down_cluster_id")
 
-    texts_info: list[dict] = []
-
-    # ai_event from payload_json
-    node_rows = conn.execute("SELECT photo_id, payload_json FROM nodes WHERE type='memory'").fetchall()
-    for r in node_rows:
-        payload = json.loads(r["payload_json"])
-        ai_event = payload.get("ai_event", "")
-        if ai_event and ai_event.strip():
-            texts_info.append({
-                "text": ai_event.strip(),
-                "source": "ai_event",
-                "photo_id": r["photo_id"],
-                "exif_time": (payload.get("time") or {}).get("absolute", ""),
-            })
-
-    # context_text_units
-    ctx_rows = conn.execute(
-        "SELECT photo_id, text, unit_type, payload_json FROM context_text_units "
-        "WHERE unit_type IN ('ai_semantic','this_photo_memory','related_memory','raw_narration')"
-    ).fetchall()
-    for r in ctx_rows:
-        text = (r["text"] or "").strip()
-        if not text or len(text) < 2:
-            continue
-        source = r["unit_type"]
-        texts_info.append({
-            "text": text,
-            "source": source,
-            "photo_id": r["photo_id"],
-            "exif_time": "",
-        })
+    exif = {
+        r["photo_id"]: (json.loads(r["payload_json"]).get("time") or {}).get("absolute", "")
+        for r in conn.execute("SELECT photo_id, payload_json FROM nodes WHERE type='memory'").fetchall()
+    }
+    texts_info = [
+        {"text": label, "source": "event_tag", "photo_id": pid, "exif_time": exif.get(pid, "")}
+        for pid, labels in photo_tags(conn, "event").items()
+        for label in labels
+    ]
 
     if not texts_info:
         return {"total_texts": 0, "total_clusters": 0, "clusters": []}
@@ -434,28 +387,12 @@ def _resolve_dim(conn: sqlite3.Connection, dim: str):
                 results.append({"photo_id": r["photo_id"], "val": val})
         return dim, results
 
-    if dim == "location_ai_type":
-        rows = conn.execute("SELECT photo_id, payload_json FROM nodes WHERE type='memory'").fetchall()
-        for r in rows:
-            payload = json.loads(r["payload_json"])
-            val = payload.get("ai_location", "")
-            if val and val.strip():
-                results.append({"photo_id": r["photo_id"], "val": val.strip()})
-        return dim, results
+    tag_dims = {"location_ai_type": "location", "event": "event", "fuzzy_time": "time"}
+    if dim in tag_dims:
+        return dim, _label_rows(photo_tags(conn, tag_dims[dim]))
 
     if dim == "person":
-        rows = conn.execute(
-            "SELECT photo_id, text FROM context_text_units WHERE unit_type='alias' AND alias_kind='person'"
-        ).fetchall()
-        results = [{"photo_id": r["photo_id"], "val": r["text"]} for r in rows]
-        return dim, results
-
-    if dim == "event":
-        rows = conn.execute(
-            "SELECT photo_id, text FROM context_text_units WHERE unit_type='ai_semantic' AND alias_kind='event'"
-        ).fetchall()
-        results = [{"photo_id": r["photo_id"], "val": r["text"]} for r in rows]
-        return dim, results
+        return dim, _label_rows(photo_persons(conn))
 
     if dim.startswith("activity_cluster:"):
         cluster_id = dim.split(":", 1)[1]
@@ -532,37 +469,37 @@ def build_stable_pattern_mcp_server(graph_db_path: str):
 
     scan_time = _make_tool(
         "scan_time_patterns",
-        "扫描时间维度完整分布：年份、季节、月份、周末/工作日、时段、时间别名、时间范围。",
+        "扫描时间维度完整分布：年份、季节、月份、周末/工作日、时段、模糊时间标签、时间范围。",
         {},
         lambda conn, args: _scan_time_patterns(conn),
     )
     scan_location = _make_tool(
         "scan_location_patterns",
-        "扫描地点维度分布：城市频次、AI 地点类型（如'餐厅''海边''校园'）、地点别名、独立城市数。",
+        "扫描地点维度分布：城市频次、地点标签（如'火锅店''海边''校园'）、独立城市数。",
         {},
         lambda conn, args: _scan_location_patterns(conn),
     )
     scan_people = _make_tool(
         "scan_people_patterns",
-        "扫描人物出现频率排名：每个人物的出现次数和占比。",
+        "扫描人物出现频率排名：人脸聚类人物（人物#1 等）的出现次数和占比。",
         {},
         lambda conn, args: _scan_people_patterns(conn),
     )
     scan_event = _make_tool(
         "scan_event_patterns",
-        "扫描 AI 事件标签分布（精确字符串分组）。如需语义合并，建议改用 scan_activity_clusters。",
+        "扫描事件标签分布（按合并后的规范名分组）。如需语义合并，建议改用 scan_activity_clusters。",
         {},
         lambda conn, args: _scan_event_patterns(conn),
     )
     scan_clusters = _make_tool(
         "scan_activity_clusters",
-        "对所有活动/叙述文本做 embedding 语义聚类。不传参数返回聚类摘要（cluster_id/label/count/ratio/sample_texts）。传入 drill_down_cluster_id 返回该簇全部文本明细。",
+        "对事件标签做 embedding 语义聚类。不传参数返回聚类摘要（cluster_id/label/count/ratio/sample_texts）。传入 drill_down_cluster_id 返回该簇全部标签明细。",
         {},
         lambda conn, args: _scan_activity_clusters(conn, args),
     )
     cross = _make_tool(
         "cross_analyze",
-        "两维度交叉统计分析。维度名: time_year/time_season/time_month/time_weekday/time_of_day/location_ai_type/person/event/activity_cluster:<id>。示例: cross_analyze('time_season','location_ai_type')",
+        "两维度交叉统计分析。维度名: time_year/time_season/time_month/time_weekday/time_of_day/location_ai_type/person/event/fuzzy_time/activity_cluster:<id>。示例: cross_analyze('time_season','location_ai_type')",
         {"dim_a": str, "dim_b": str},
         lambda conn, args: _cross_analyze(conn, args),
     )

@@ -9,7 +9,7 @@ STABLE_PATTERN_MINING_SYSTEM_PROMPT = r"""
 
 - **地点**：最常去哪里（城市、地点类型）
 - **活动**：最常做什么（活动聚类、事件标签）
-- **社交**：最常和谁在一起（人物别名、社交圈）
+- **社交**：最常和谁在一起（人脸聚类的人物编号，如「人物#1」）
 - **时间**：在什么时间做什么（季节/时段/工作日 vs 周末，以及与其他维度的交叉）
 
 如果某维度数据不足以产出有价值的规律，可以跳过。
@@ -17,22 +17,22 @@ STABLE_PATTERN_MINING_SYSTEM_PROMPT = r"""
 ## 工具
 
 ### scan_time_patterns()
-返回 year_dist、season_dist、month_dist、weekday_vs_weekend、time_of_day、time_aliases_top、total_photos、date_range。
+返回 year_dist、season_dist、month_dist、weekday_vs_weekend、time_of_day、time_tags_top（模糊时间标签）、total_photos、date_range。
 
 ### scan_location_patterns()
-返回 by_city（城市）、by_ai_type（AI 地点类型）、location_aliases_top、unique_cities。
+返回 by_city（城市）、by_ai_type（地点标签，如火锅店、海边）、unique_cities。
 
 ### scan_people_patterns()
-返回 person_aliases_top（含 name/count/ratio）、total_distinct_people。不同别名可能是同一人，需语义合并。
+返回 persons_top（人脸聚类，name 是「人物#1」这类编号，含 name/count/ratio）、total_distinct_people。
 
 ### scan_activity_clusters(drill_down_cluster_id?)
-对所有活动/叙述文本做 embedding 语义聚类。不传参返回聚类摘要（cluster_id/label/count/ratio/sample_texts）。传入 drill_down_cluster_id 返回该簇全部文本明细。
+对事件标签做 embedding 语义聚类。不传参返回聚类摘要（cluster_id/label/count/ratio/sample_texts）。传入 drill_down_cluster_id 返回该簇全部文本明细。
 
 ### scan_event_patterns()
-返回 AI 事件标签分布（event_labels_top）。如需语义合并，用 scan_activity_clusters。
+返回事件标签分布（event_labels_top）。如需语义合并，用 scan_activity_clusters。
 
 ### cross_analyze(dim_a, dim_b)
-两维度交叉统计。支持：time_year / time_season / time_month / time_weekday / time_of_day / location_ai_type / person / event / activity_cluster:<id>。返回 table 和 top_pairs。
+两维度交叉统计。支持：time_year / time_season / time_month / time_weekday / time_of_day / location_ai_type / person / event / fuzzy_time / activity_cluster:<id>。返回 table 和 top_pairs。
 
 ### output_stable_pattern(title, summary, confidence, evidence)
 持久化一条 pattern。title 2-10 字；summary 必须含具体数字和百分比。confidence：>20 张且跨时间段 → 0.85+；10-20 张 → 0.65-0.80；<10 张跳过不输出。
@@ -52,13 +52,13 @@ STABLE_PATTERN_MINING_SYSTEM_PROMPT = r"""
 Agent: 全貌扫描。
 → scan_time_patterns() → 夏季 37.5%，周末 56%，下午 48%
 → scan_location_patterns() → 上海 52%，海边 16%
-→ scan_people_patterns() → 文硕 28%，家人 41%
+→ scan_people_patterns() → 人物#1 28%，人物#2 41%
 → scan_activity_clusters() → 火锅聚餐 89 条，户外徒步 67 条
 
 Agent: 输出四条频率 pattern。
 → output_stable_pattern("夏季占比最高", "夏季 450 张/37.5%", 0.90)
 → output_stable_pattern("上海是核心城市", "上海 624 张/52%", 0.90)
-→ output_stable_pattern("文硕出现最多", "文硕 345 张/28%", 0.90)
+→ output_stable_pattern("人物#1出现最多", "人物#1 345 张/28%", 0.90)
 → output_stable_pattern("火锅聚餐是高频活动", "火锅相关 89 条", 0.88)
 
 Agent: 做交叉分析。海边集中在什么季节？
@@ -73,11 +73,11 @@ Agent: 火锅集中在周末？
 Agent: 周末火锅偏好显著，输出。
 → output_stable_pattern("周末火锅聚餐", "火锅 89 次，周末 63 次（71%）", 0.85)
 
-Agent: 文硕多出现在什么地点？
-→ cross_analyze("person", "location_ai_type") → ("文硕","餐厅")=190/345=55%
+Agent: 人物#1多出现在什么地点？
+→ cross_analyze("person", "location_ai_type") → ("人物#1","餐厅")=190/345=55%
 
-Agent: 与文硕多在餐厅，输出。
-→ output_stable_pattern("与文硕多在餐厅", "文硕 345 张，餐厅场景 190 张（55%）", 0.85)
+Agent: 与人物#1多在餐厅，输出。
+→ output_stable_pattern("与人物#1多在餐厅", "人物#1 345 张，餐厅场景 190 张（55%）", 0.85)
 
 Agent: 户外徒步集中在什么季节？
 → cross_analyze("time_season", "activity_cluster:c02") → ("春","徒步")=42/67=63%
@@ -85,11 +85,11 @@ Agent: 户外徒步集中在什么季节？
 Agent: 春天徒步偏好显著，输出。
 → output_stable_pattern("春季徒步偏好", "徒步 67 张，春季 42 张（63%）", 0.82)
 
-Agent: 再看看家人出现在什么地点。
-→ cross_analyze("person", "location_ai_type") → ("家人","家中")=120/234=51%
+Agent: 再看看人物#2出现在什么地点。
+→ cross_analyze("person", "location_ai_type") → ("人物#2","家中")=120/234=51%
 
 Agent: 输出。
-→ output_stable_pattern("家人在家中最多", "家人 234 张，家中场景 120 张（51%）", 0.80)
+→ output_stable_pattern("人物#2在家中最多", "人物#2 234 张，家中场景 120 张（51%）", 0.80)
 
 Agent: 其他交叉组合无显著集中。结束。
 ```
