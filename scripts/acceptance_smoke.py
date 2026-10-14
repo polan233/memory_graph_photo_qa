@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sqlite3
 import sys
 import traceback
@@ -28,9 +29,11 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
 from mgx.api.app import create_app
+from mgx.baseline.runner import run_omniquery_baseline
 from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
 from mgx.graph.schema import EDGE_TABLES
 from mgx.graph.viz import graph_stats
+from mgx.llm import QwenEngine, invoke_engine_json
 from mgx.photo_io.ingest import ingest_run
 from mgx.photo_io.manifest import create_run, load_manifest, run_dir
 from mgx.photo_io.scan import scan_photos
@@ -39,12 +42,15 @@ from mgx.pipeline.runner import write_progress
 from mgx.graph.repository import build_graph_for_run
 from mgx.mining.orchestrator import run_mining
 from mgx.retrieve.nl import retrieve_photos_by_nl
+from mgx.vlm.cache import vlm_cache_dir
+from mgx.vlm.extractor import GROUP_FIELDS, missing_groups
 
 logger = logging.getLogger("acceptance_smoke")
 
 DEFAULT_PHOTO = Path("/Volumes/Dockcase 2t/long-photo")
 DEFAULT_QUERIES = ["喝咖啡", "户外活动", "和家人一起"]
 SEMANTIC_FIELDS = ("caption", "activity", "fuzzy_time", "fuzzy_location", "objects")
+VLM_FIELDS = tuple(field for fields in GROUP_FIELDS.values() for field in fields)
 
 
 @dataclass
@@ -62,13 +68,6 @@ class SmokeRun:
     photo_count: int = 0
     checks: list[CheckResult] = field(default_factory=list)
     error: str | None = None
-
-
-def _vlm_dir(run_id: str, data_root: Path) -> Path:
-    from mgx.config import CACHE_ROOT_PATH
-
-    base = CACHE_ROOT_PATH / run_id if CACHE_ROOT_PATH else run_dir(run_id, data_root=data_root)
-    return base / "cache" / "vlm"
 
 
 def _faces_dir(run_id: str, data_root: Path) -> Path:
@@ -145,20 +144,19 @@ def check_metadata(run_id: str, data_root: Path, expected_photos: int) -> CheckR
 
 
 def check_vlm(run_id: str, data_root: Path, expected_photos: int, min_ratio: float = 0.9) -> CheckResult:
-    vdir = _vlm_dir(run_id, data_root)
+    vdir = vlm_cache_dir(run_id, data_root)
     files = list(vdir.glob("*.json")) if vdir.is_dir() else []
-    nonempty = 0
-    for f in files:
-        data = json.loads(f.read_text(encoding="utf-8"))
-        if _has_semantic(data):
-            nonempty += 1
+    datas = [json.loads(f.read_text(encoding="utf-8")) for f in files]
+    nonempty = sum(_has_semantic(d) for d in datas)
+    complete = sum(not missing_groups(d) for d in datas)
+    field_rates = {k: round(sum(bool(d.get(k)) for d in datas) / max(expected_photos, 1), 4) for k in VLM_FIELDS}
     ratio = nonempty / expected_photos if expected_photos else 0.0
-    ok = ratio >= min_ratio
     return CheckResult(
         name="vlm_coverage",
-        status="PASS" if ok else "FAIL",
-        detail=f"nonempty={nonempty}/{expected_photos} ratio={ratio:.2%} files={len(files)}",
-        counts={"vlm_nonempty": nonempty, "vlm_files": len(files), "ratio": round(ratio, 4)},
+        status="PASS" if ratio >= min_ratio else "FAIL",
+        detail=f"nonempty={nonempty}/{expected_photos} complete={complete} ratio={ratio:.2%} files={len(files)}",
+        counts={"vlm_nonempty": nonempty, "vlm_complete": complete, "vlm_files": len(files),
+                "ratio": round(ratio, 4), "field_rates": field_rates},
     )
 
 
@@ -266,7 +264,26 @@ def check_mining(run_id: str, data_root: Path, mining_result: dict | None) -> Ch
         name="mining",
         status=status,
         detail=detail,
-        counts={"pattern": pattern_n, "baseline": baseline_n},
+        counts={
+            "pattern": pattern_n,
+            "baseline": baseline_n,
+            "tags": (mining_result or {}).get("tags"),
+            "text_alias_merges": ((mining_result or {}).get("consolidation") or {}).get("text_alias_merges"),
+            "segments": (mining_result or {}).get("segments"),
+        },
+    )
+
+
+def check_omniquery(run_id: str, data_root: Path) -> CheckResult:
+    engine = QwenEngine(model_name=os.getenv("TOPIC_TEXT_MODEL", "qwen3-max"))
+    result = run_omniquery_baseline(
+        run_id, data_root=data_root, invoke_text=lambda prompt: invoke_engine_json(engine, prompt)
+    )
+    return CheckResult(
+        name="omniquery",
+        status="PASS" if result["knowledge_count"] >= 1 else "FAIL",
+        detail=f"contexts={result['context_count']} knowledge={result['knowledge_count']}",
+        counts={"contexts": result["context_count"], "omniquery_knowledge": result["knowledge_count"]},
     )
 
 
@@ -476,7 +493,7 @@ def run_smoke(
                 detail=smoke.error,
             )
         )
-        for name in ("metadata", "vlm_coverage", "graph_edges", "mining", "retrieve", "ui_api"):
+        for name in ("metadata", "vlm_coverage", "graph_edges", "mining", "omniquery", "retrieve", "ui_api"):
             smoke.checks.append(CheckResult(name=name, status="BLOCKED", detail="blocked by missing photo dir"))
         return smoke
 
@@ -502,6 +519,8 @@ def run_smoke(
         smoke.checks.append(check_vlm(run_id, data_root, expected_photos=limit))
         smoke.checks.append(check_graph(run_id, data_root))
         smoke.checks.append(check_mining(run_id, data_root, phase_results.get("mining")))
+        if not skip_mining:
+            smoke.checks.append(check_omniquery(run_id, data_root))
         smoke.checks.append(check_retrieve(run_id, data_root, queries))
         smoke.checks.append(check_api(run_id, data_root))
     except Exception as exc:
@@ -535,9 +554,10 @@ def render_report(
     order = [
         ("1", "manifest_count", "manifest count / no `._*`"),
         ("1b", "metadata", "exif_time + GPS→address/admin when GPS present"),
-        ("2", "vlm_coverage", "VLM ≥90% non-empty semantic"),
+        ("2", "vlm_coverage", "VLM ≥90% non-empty semantic; field_rates in counts"),
         ("3", "graph_edges", "object_edge >0; no sam_*; person_edge if faces"),
         ("4", "mining", "pattern ≥1 and baseline ≥1"),
+        ("4b", "omniquery", "OmniQuery baseline knowledge ≥1"),
         ("5", "retrieve", "3 queries non-empty → retrieve_smoke.json"),
         ("6", "ui_api", "API: progress / intermediate / graph stats / knowledge"),
     ]
