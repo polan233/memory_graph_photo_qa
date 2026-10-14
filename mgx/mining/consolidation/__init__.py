@@ -11,6 +11,7 @@ from mgx.mining.consolidation.text_alias_normalize import (
     find_alias_candidates_by_embedding,
     llm_confirm_alias_merges,
 )
+from mgx.mining.tagging import TAG_KINDS
 
 
 def run_full_consolidation(
@@ -29,11 +30,11 @@ def run_full_consolidation(
     graph_conn.execute("DELETE FROM consolidated_entities")
 
     # 1. Face clustering
-    face_clusters = cluster_faces(graph_conn, threshold=face_threshold)
-    for fc in face_clusters:
+    face_clusters = sorted(cluster_faces(graph_conn, threshold=face_threshold), key=lambda fc: -len(fc["source_ids"]))
+    for index, fc in enumerate(face_clusters, start=1):
         graph_conn.execute(
             "INSERT OR REPLACE INTO consolidated_entities (id, entity_type, canonical_label, source_ids_json, extra_json, confidence, created_at) VALUES (?, 'person', ?, ?, ?, ?, ?)",
-            (fc["cluster_id"], fc.get("canonical_label"),
+            (fc["cluster_id"], f"人物#{index}",
              json.dumps(fc["source_ids"], ensure_ascii=False),
              json.dumps({"unit_ids": fc["unit_ids"]}, ensure_ascii=False),
              fc.get("confidence", 0.0), now),
@@ -52,8 +53,8 @@ def run_full_consolidation(
         )
         object_count += 1
 
-    # 3. Text alias normalization (for each kind)
-    for kind in ("time", "location", "person"):
+    # 3. Tag merge (for each tag kind)
+    for kind in TAG_KINDS:
         candidates = find_alias_candidates_by_embedding(graph_conn, kind=kind, threshold=text_threshold)
         if candidates:
             alias_contexts = _build_alias_contexts(graph_conn, kind)

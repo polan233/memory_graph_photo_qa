@@ -70,8 +70,9 @@ def test_sync_face_units_feeds_person_clusters(tmp_path):
     stats = run_full_consolidation(conn)
 
     assert stats["face_clusters"] == 1
-    row = conn.execute("SELECT source_ids_json FROM consolidated_entities WHERE entity_type='person'").fetchone()
+    row = conn.execute("SELECT canonical_label, source_ids_json FROM consolidated_entities WHERE entity_type='person'").fetchone()
+    assert row["canonical_label"] == "人物#1"
     assert sorted(json.loads(row["source_ids_json"])) == ["10", "11"]
     seeds = select_seeds(conn, total_photos=3)
     person = [s for s in seeds if s["entity_type"] == "person"]
-    assert person and person[0]["photo_count"] == 2
+    assert person and person[0]["photo_count"] == 2 and person[0]["entity_label"] == "人物#1"
