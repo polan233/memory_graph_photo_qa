@@ -29,6 +29,16 @@ def test_gives_up_after_ten_attempts_with_capped_delay():
     assert delays == [1, 2, 4, 8, 16, 32, 60, 60, 60]
 
 
+def test_prose_wrapped_object_parses_as_object():
+    engine = _Engine(['结果如下：{"objects": ["杯", "狗"]}'])
+    assert invoke_json_with_backoff(engine, "p", sleep=lambda s: None) == {"objects": ["杯", "狗"]}
+
+
+def test_earliest_opener_wins():
+    engine = _Engine(['[1, 2] 之后 {"a": 1}'])
+    assert invoke_json_with_backoff(engine, "p", sleep=lambda s: None) == [1, 2]
+
+
 def test_content_filter_is_not_retried():
     engine = _Engine([RuntimeError("data_inspection_failed")])
     assert invoke_json_with_backoff(engine, "p", sleep=lambda s: None) is None

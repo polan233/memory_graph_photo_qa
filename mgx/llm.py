@@ -47,18 +47,18 @@ class QwenEngine:
 
 
 def _first_json_block(text: str) -> str:
-    for opener, closer in (("[", "]"), ("{", "}")):
-        start = text.find(opener)
-        while start != -1:
-            depth = 0
-            for i in range(start, len(text)):
-                if text[i] == opener:
-                    depth += 1
-                elif text[i] == closer:
-                    depth -= 1
-                    if depth == 0:
-                        return text[start : i + 1]
-            start = text.find(opener, start + 1)
+    for start, opener in enumerate(text):
+        if opener not in "[{":
+            continue
+        closer = "]" if opener == "[" else "}"
+        depth = 0
+        for i in range(start, len(text)):
+            if text[i] == opener:
+                depth += 1
+            elif text[i] == closer:
+                depth -= 1
+                if depth == 0:
+                    return text[start : i + 1]
     return ""
 
 

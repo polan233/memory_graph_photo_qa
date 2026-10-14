@@ -75,7 +75,7 @@ def extract_missing(image_path: Path, cached: dict, *, invoke: Invoke) -> dict:
     for group in missing_groups(cached):
         model = ocr_model() if group == "ocr" else vlm_model()
         data = invoke(_GROUP_PROMPTS[group], image_path, model)
-        if isinstance(data, dict):
+        if isinstance(data, dict) and any(field in data for field in GROUP_FIELDS[group]):
             out.update(_parse_group(group, data))
     return out
 

@@ -49,6 +49,13 @@ def test_failed_call_leaves_its_fields_absent():
     assert missing_groups(out) == ["objects"]
 
 
+def test_reply_without_group_keys_counts_as_failure():
+    responses = {SHARED_PROMPT: {"error": "x"}}
+    out = extract_missing(IMG, {}, invoke=_invoke(responses, []))
+    assert "caption" not in out
+    assert "shared" in missing_groups(out)
+
+
 def test_only_missing_groups_are_called():
     cached = {k: v for k, v in FULL.items() if k != "environment"}
     cached["objects"] = "杯\n碗"
