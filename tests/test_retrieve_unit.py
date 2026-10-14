@@ -236,11 +236,10 @@ def test_short_address_query_matches_admin_level_not_full_address(tmp_path, monk
     from mgx.retrieve.nl import retrieve_photos_by_nl
 
     scores = _addr_scores(retrieve_photos_by_nl(run_id, nl_description="散步", address="上海", data_root=tmp_path))
-    assert scores[1] == pytest.approx(1.0)
-    assert scores[2] < 0.6
+    assert scores == {1: pytest.approx(1.0), 2: None}
 
 
-def _admin_run(tmp_path, monkeypatch, admins=(AMAP_ADMIN, OFFLINE_ADMIN)):
+def _admin_run(tmp_path, monkeypatch, admins=(AMAP_ADMIN, OFFLINE_ADMIN), events=None):
     monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
     monkeypatch.setenv("MGX_DATA_ROOT", str(tmp_path))
     photo = tmp_path / "p.jpg"
@@ -251,7 +250,7 @@ def _admin_run(tmp_path, monkeypatch, admins=(AMAP_ADMIN, OFFLINE_ADMIN)):
     graph = connect_graph_db(graph_path)
     nodes = []
     for pid, admin in enumerate(admins, start=1):
-        payload = {"photo_id": pid, "ai_event": "散步", "location": {"full": admin["formatted_address"], "admin": admin}}
+        payload = {"photo_id": pid, "ai_event": (events or {}).get(pid, "散步"), "location": {"full": admin["formatted_address"], "admin": admin}}
         cur = graph.execute(
             "INSERT INTO nodes (photo_id, type, payload_json) VALUES (?, 'memory', ?)",
             (pid, json.dumps(payload, ensure_ascii=False)),
@@ -273,7 +272,7 @@ def _admin_run(tmp_path, monkeypatch, admins=(AMAP_ADMIN, OFFLINE_ADMIN)):
 
 
 def _addr_scores(out):
-    return {r["photo_id"]: r["matched_domains"]["addr"] for r in out["results"]}
+    return {r["photo_id"]: r["matched_domains"].get("addr") for r in out["results"]}
 
 
 @pytest.mark.parametrize("address, hit, miss", [("上海黄浦", 1, 2), ("Kyoto Arashiyama", 2, 1)])
@@ -313,10 +312,24 @@ def _favour_kyoto(t):
     return [1.0, 0.0] if t == "东京" else [0.95, 0.31] if "京都" in t and "东京" not in t else [0.0, 1.0]
 
 
-def test_addr_lexical_containment_beats_embedding(tmp_path, monkeypatch):
+def test_addr_lexical_exact_name_beats_embedding(tmp_path, monkeypatch):
     hits = _addr_hits_for(tmp_path, monkeypatch, (TOKYO, KYOTO), _favour_kyoto, " 东京 ")
-    assert hits[1] == pytest.approx(1.0)
-    assert 0.9 < hits[2] < hits[1]
+    assert hits == {1: pytest.approx(1.0)}
+
+
+def test_address_query_filters_photos_end_to_end(tmp_path, monkeypatch):
+    run_id = _admin_run(tmp_path, monkeypatch, admins=(TOKYO, KYOTO), events={2: "拍照片"})
+    vec = lambda t: [1.0, 0.0, 0.0] if "照片" in t else [0.6, 0.8, 0.0] if t == "散步" else [0.0, 0.0, 1.0]  # noqa: E731
+    monkeypatch.setattr("mgx.retrieve.nl.embed_texts", lambda texts: [vec(t) for t in texts])
+    monkeypatch.setattr("mgx.graph.context_units.embed_texts", lambda texts: [vec(t) for t in texts])
+    from mgx.retrieve.nl import retrieve_photos_by_nl
+
+    nl_only = retrieve_photos_by_nl(run_id, nl_description="照片", data_root=tmp_path)["results"]
+    assert [r["photo_id"] for r in nl_only] == [2, 1]
+    results = retrieve_photos_by_nl(run_id, nl_description="照片", address="东京", data_root=tmp_path)["results"]
+    assert [r["photo_id"] for r in results] == [1, 2]
+    assert results[0]["matched_domains"]["addr"] == pytest.approx(1.0)
+    assert "addr" not in results[1]["matched_domains"]
 
 
 @pytest.mark.parametrize("query, unit, hit", [
@@ -333,6 +346,9 @@ def test_addr_lexical_containment_beats_embedding(tmp_path, monkeypatch):
     ("bunkyo", "Bunkyo-ku", True),
     ("kyoto", "Kyōto Shi", False),
     ("京", "京都", False),
+    ("北海道", "北海市", False),
+    ("北海道", "北海道", True),
+    ("广西壮族自治区", "广西壮族", True),
 ])
 def test_place_names_match_exactly_after_admin_suffix(query, unit, hit):
     from mgx.retrieve.nl import _place_match
@@ -345,7 +361,21 @@ def test_addr_single_char_query_gets_no_lexical_boost(tmp_path, monkeypatch):
     assert hits == {1: pytest.approx(0.0), 2: pytest.approx(0.0)}
 
 
-def test_addr_scores_every_photo_without_top_k_cut(tmp_path, monkeypatch):
+def test_addr_without_lexical_hit_keeps_top_30_photos(tmp_path, monkeypatch):
     admins = [canonical_admin({"province": f"省{i}", "city": f"市{i}", "district": f"区{i}"}, "amap") for i in range(35)]
-    hits = _addr_hits_for(tmp_path, monkeypatch, admins, lambda t: [1.0, 0.0], "某地")
-    assert sorted(hits) == list(range(1, 36))
+
+    def vec(t):
+        digits = "".join(c for c in t.split()[-1] if c.isdigit()) if t.split() else ""
+        return [1.0, 0.1 * int(digits)] if digits else [1.0, 0.0] if t == "某地" else [0.0, 1.0]
+
+    hits = _addr_hits_for(tmp_path, monkeypatch, admins, vec, "某地")
+    assert sorted(hits) == list(range(1, 31))
+
+
+@pytest.mark.parametrize("text, key", [
+    ("西自治区", "西自治区"), ("新疆维吾尔自治区", "新疆维吾尔"), ("京都", "京都"), ("Kyoto Shi", "kyoto"),
+])
+def test_place_key_strips_only_longest_matching_suffix(text, key):
+    from mgx.retrieve.nl import _place_key
+
+    assert _place_key(text) == key

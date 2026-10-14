@@ -148,7 +148,7 @@ def search_context_text_units_by_embedding(
     model: str = DEFAULT_MODEL,
     alias_kinds: Sequence[str] | None = None,
     unit_types: Sequence[str] | None = None,
-    limit: int | None = 50,
+    limit: int = 50,
 ) -> list[dict[str, Any]]:
     if not query_vector:
         return []
@@ -192,4 +192,4 @@ def search_context_text_units_by_embedding(
             )
         )
     scored.sort(key=lambda item: item[0], reverse=True)
-    return [item[1] for item in scored[:limit]]
+    return [item[1] for item in scored[: int(limit)]]

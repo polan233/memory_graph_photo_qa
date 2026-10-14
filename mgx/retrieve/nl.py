@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from mgx.config import DATA_ROOT
-from mgx.graph.common import embed_texts
+from mgx.graph.common import cosine_similarity, embed_texts
 from mgx.graph.context_units import (
     DEFAULT_MODEL,
     ensure_context_text_embeddings,
@@ -72,15 +72,17 @@ def _embed_domain(
 
 
 _ROMAN_ADMIN_SUFFIXES = (" shi", "-shi", "-ku", " ku")
-_ADMIN_SUFFIXES = ("特别行政区", "自治区", "自治州", "自治县", "街道", "省", "市", "区", "县", "都", "府", "道", "州", "镇", "乡")
+_ADMIN_SUFFIXES = ("特别行政区", "自治区", "自治州", "自治县", "街道", "省", "市", "区", "县", "都", "府", "州", "镇", "乡")
+_ADDR_TOP_PHOTOS = 30
 
 
 def _strip_suffix(text: str, suffixes) -> str | None:
-    return next((text[: -len(s)] for s in suffixes if text.endswith(s) and len(text) - len(s) >= 2), None)
+    suffix = next((s for s in suffixes if text.endswith(s)), "")
+    return text[: -len(suffix)] if suffix and len(text) - len(suffix) >= 2 else None
 
 
 def _place_key(text: str) -> str:
-    """Lowercased, whitespace-free name without one trailing admin suffix (kept when the rest is under 2 chars)."""
+    """Lowercased, whitespace-free name without its longest trailing admin suffix (kept when the rest is under 2 chars)."""
     text = str(text or "").strip().lower()
     roman = _strip_suffix(text, _ROMAN_ADMIN_SUFFIXES)
     if roman is not None:
@@ -95,24 +97,31 @@ def _place_match(query: str, unit: str) -> bool:
 
 
 def _addr_hits(graph_conn, address: str) -> dict[int, float]:
-    """Max over every location tag and address unit; an address unit naming the same place as the query scores 1.0."""
+    """Photos whose address unit names the query place (score 1.0); without any, the top photos by max cosine
+    over their location tags and address units."""
     text = (address or "").strip()
     if not text:
         return {}
     vec = embed_texts([text])[0]
-    out: dict[int, float] = {}
-    for unit_types, alias_kinds in ((["alias"], ["location"]), (["address"], None)):
-        for r in search_context_text_units_by_embedding(
-            graph_conn, vec, model=DEFAULT_MODEL, alias_kinds=alias_kinds, unit_types=unit_types, limit=None
-        ):
-            if r["photo_id"] is None:
-                continue
-            score = r["score"]
-            if r["unit_type"] == "address" and _place_match(text, r["text"]):
-                score = max(score, 1.0)
-            pid = int(r["photo_id"])
-            out[pid] = max(out.get(pid, 0.0), score)
-    return out
+    rows = graph_conn.execute(
+        "SELECT u.photo_id, u.unit_type, u.text, u.text_hash, e.embedding_json FROM context_text_units u "
+        "JOIN context_text_embeddings e ON e.text_hash = u.text_hash AND e.model = ? "
+        "WHERE u.photo_id IS NOT NULL AND (u.unit_type = 'address' OR (u.unit_type = 'alias' AND u.alias_kind = 'location'))",
+        (DEFAULT_MODEL,),
+    ).fetchall()
+    by_hash: dict[str, float] = {}
+    semantic: dict[int, float] = {}
+    lexical: set[int] = set()
+    for pid, unit_type, unit_text, h, emb in rows:
+        if h not in by_hash:
+            by_hash[h] = cosine_similarity(vec, json.loads(emb))
+        semantic[int(pid)] = max(semantic.get(int(pid), 0.0), by_hash[h])
+        if unit_type == "address" and _place_match(text, unit_text):
+            lexical.add(int(pid))
+    if lexical:
+        return {pid: 1.0 for pid in lexical}
+    top = sorted(semantic, key=semantic.__getitem__, reverse=True)[:_ADDR_TOP_PHOTOS]
+    return {pid: semantic[pid] for pid in top}
 
 
 def _time_struct_hits(
