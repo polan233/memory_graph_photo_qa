@@ -56,7 +56,7 @@ def default_invoke(prompt: str) -> Optional[Any]:
     from mgx.llm import QwenEngine, invoke_json_with_backoff
     from mgx.vlm.extractor import vlm_model
 
-    return invoke_json_with_backoff(QwenEngine(model_name=vlm_model()), prompt)
+    return invoke_json_with_backoff(QwenEngine(model_name=vlm_model(), max_retries=0), prompt)
 
 
 def _model_tags(payload: dict, cache_file: Path, invoke: Invoke) -> dict | None:

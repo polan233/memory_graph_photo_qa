@@ -21,14 +21,14 @@ def _is_content_filter_error(err: Exception) -> bool:
 
 
 class QwenEngine:
-    def __init__(self, model_name: str = "qwen3-max"):
+    def __init__(self, model_name: str = "qwen3-max", max_retries: int = 2):
         from openai import OpenAI
 
         self.model_name = model_name
         self.client = OpenAI(
             api_key=os.environ["DASHSCOPE_API_KEY"],
             base_url=os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
-            max_retries=0,
+            max_retries=max_retries,
         )
 
     def generate(self, text: str, image: Union[str, Sequence[str], None] = None, temperature: float = 0.3) -> str:

@@ -67,6 +67,18 @@ def test_client_errors_are_not_retried(cls, status):
     assert engine.calls == 1 and delays == []
 
 
-def test_engine_disables_sdk_retries(monkeypatch):
+def test_only_backoff_engines_disable_sdk_retries(monkeypatch):
+    from mgx.mining import tagging
+    from mgx.vlm import extractor
+
     monkeypatch.setenv("DASHSCOPE_API_KEY", "k")
-    assert QwenEngine().client.max_retries == 0
+    assert QwenEngine().client.max_retries == 2
+
+    extractor._engine.cache_clear()
+    assert extractor._engine("m").client.max_retries == 0
+    extractor._engine.cache_clear()
+
+    engines = []
+    monkeypatch.setattr("mgx.llm.invoke_json_with_backoff", lambda engine, prompt: engines.append(engine))
+    tagging.default_invoke("p")
+    assert engines[0].client.max_retries == 0

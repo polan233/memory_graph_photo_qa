@@ -89,7 +89,7 @@ def _data_url(path: Path) -> str:
 def _engine(model: str):
     from mgx.llm import QwenEngine
 
-    return QwenEngine(model_name=model)
+    return QwenEngine(model_name=model, max_retries=0)
 
 
 def default_invoke(prompt: str, image_path: Path, model: str) -> Optional[Any]:
