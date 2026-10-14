@@ -28,3 +28,5 @@
 - 匹配标签时按合并后的规范名
 - 检索结果除了 `ai_event`，也返回 `environment`、标签和 OCR 文本，供 RAG 作答时引用
 - Baseline 检索还没有实现，要和图谱检索分开写，见 `.claude/wikis/local-memory_graph_experiment/systems/evaluation-dialogue.md`
+
+- 地点查询目前只改变排序、不排除别处照片：`cross_select_photos` 的候选池包含 nl 域全部照片，addr 域（精确地名命中，否则语义前 30 张）只让当地照片排到前面。若要按地点硬过滤（addr 域非空时只在 addr 域内选），属于检索策略调整，和打分界面一起设计。
