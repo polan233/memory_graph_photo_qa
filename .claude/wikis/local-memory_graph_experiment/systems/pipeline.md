@@ -16,7 +16,7 @@
 
 前三个阶段合起来是「信息提取」，`build_graph` 是「图谱构建」，`knowledge_mining` 是「知识挖掘」。OmniQuery baseline 只有「信息提取 → 知识挖掘」，它的信息提取就是读第 3 阶段的缓存。
 
-`vlm_semantics` 每张照片四次 VLM 调用（`mgx/vlm/extractor.py`，prompt 在 `mgx/vlm/prompts.py`，固定中文）：
+`vlm_semantics` 每张照片四次 VLM 调用（`mgx/vlm/extractor.py`，prompt 在 `mgx/vlm/prompts.py`，固定中文，OCR 用百炼内置英文 prompt）：
 
 | 调用 | 模型 | 字段 | 空值 |
 | --- | --- | --- | --- |
@@ -25,7 +25,9 @@
 | environment | `MGX_VLM_MODEL` | `environment` | `""` |
 | OCR | `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`） | `text_blocks`、`all_text` | `[]`、`""` |
 
-调用走 `invoke_json_with_backoff`（`mgx/llm.py`）：指数退避从 1 秒起翻倍，单次上限 60 秒，最多 10 次，内容审核错误和 400/401/403/404 这类配置错误不重试，SDK 自带的重试关掉（`max_retries=0`）。一次调用的回复要包含这组的全部字段键才算成功。10 次都失败时这次调用的字段不写缓存，不影响其他调用和其他照片。缓存按调用分组：字段键不存在就是没成功，下次只补这几次调用；键存在但为空是模型判断为空，不重抽。旧缓存缺 `environment`、`text_blocks`，或 `objects` 还是字符串时也会补抽。返回值里 `failed` 是仍有缺失调用的照片数。
+OCR 用百炼内置的通用文字识别 prompt（`Please output only the text content from the image without any additional descriptions or formatting.`），因为 `qwen-vl-ocr` 在自定义 JSON prompt 上输出退化。回复是纯文本，`ocr_fields` 按行拆分、去掉空行得到 `text_blocks`，`all_text` 用换行拼接；空回复就是 `[]` 和 `""`。
+
+前三次调用走 `invoke_json_with_backoff`，OCR 走 `invoke_text_with_backoff`（都在 `mgx/llm.py`，共用一套重试规则）：指数退避从 1 秒起翻倍，单次上限 60 秒，最多 10 次，内容审核错误和 400/401/403/404 这类配置错误不重试，SDK 自带的重试关掉（`max_retries=0`）。一次调用的回复要包含这组的全部字段键才算成功。10 次都失败时这次调用的字段不写缓存，不影响其他调用和其他照片。缓存按调用分组：字段键不存在就是没成功，下次只补这几次调用；键存在但为空是模型判断为空，不重抽。旧缓存缺 `environment`、`text_blocks`，或 `objects` 还是字符串时也会补抽。返回值里 `failed` 是仍有缺失调用的照片数。
 
 `start_pipeline` 在后台线程执行。`write_progress` 先写 `progress.json.tmp` 再 `os.replace`，避免读到半截 JSON。
 

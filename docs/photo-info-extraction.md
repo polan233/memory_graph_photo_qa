@@ -24,7 +24,7 @@ Baseline 的信息提取不再调用模型。时间与地址从 `run.db` 拷贝�
 
 `MGX_VLM_MODEL` 默认 `qwen3.8-max`，`MGX_OCR_MODEL` 默认 `qwen-vl-ocr`。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
 
-Prompt 固定中文，不再读 `PROMPT_LANGUAGE`。模型返回的 `reason` 不入库。
+Prompt 固定中文（OCR 用百炼内置英文 prompt），不再读 `PROMPT_LANGUAGE`。模型返回的 `reason` 不入库。
 
 ### 共享四字段
 
@@ -53,7 +53,7 @@ Baseline 原来的 activity 规则作废，包括不确定时写「未知」，�
 
 ### OCR
 
-Prompt 改为返回 JSON：`text_blocks` 是字符串列表，`all_text` 是合并全文。没有文字时是 `[]` 和 `""`，不写「未检测到文字」。
+OCR 用百炼内置的通用文字识别（`text_recognition`）prompt：`Please output only the text content from the image without any additional descriptions or formatting.`。`qwen-vl-ocr` 在自定义 JSON prompt 上输出退化，所以不让它返回 JSON。回复是纯文本，按行拆分、去掉首尾空白和空行后成为 `text_blocks`，`all_text` 是这些行用换行拼起来的全文。没有文字时是 `[]` 和 `""`，不写「未检测到文字」。
 
 OCR 不过滤、不建边，也不作为单独的知识维度，只作为照片的附加参考信息（见下文「图谱知识挖掘」）。
 
@@ -214,7 +214,7 @@ EXIF、高德、人脸、照片向量、地点边层级、`TOPIC_TEXT_MODEL`、b
 需要在实际数据上跑过才能定的项：
 
 - `qwen3.8-max` 在本账号是否可用、是否支持图片输入。2026-10-14 用 2 张本地图探测：可用，共享字段、objects、OCR 三个 prompt 都返回合法 JSON
-- `qwen-vl-ocr` 在本账号是否可用、能否按 JSON 输出。不能时，退回按行拆分纯文本。2026-10-14 探测：可调用，但一张图漏掉全部文字，另一张图（柱状图）输出大量空字符串、被截断、解析失败；改成纯文本 prompt 也只识别出部分文字。同两张图上 `qwen3.8-max` 识别完整。是否把 `MGX_OCR_MODEL` 默认改为 `qwen3.8-max`，待用户决定
+- `qwen-vl-ocr` 在本账号是否可用、能否按 JSON 输出。不能时，退回按行拆分纯文本。2026-10-14 探测：可调用，但一张图漏掉全部文字，另一张图（柱状图）输出大量空字符串、被截断、解析失败；改成纯文本 prompt 也只识别出部分文字。同两张图上 `qwen3.8-max` 识别完整。之后改用百炼内置的通用文字识别 prompt，`qwen-vl-ocr` 在 3 张测试图上识别完整，默认仍是 `qwen-vl-ocr`
 - Evolving 自动时段的默认参数：邻域窗口 5、倍数 10、上下限 6 小时和 168 小时、少于 30 个间隔时回退 48 小时。照片盘挂载后，用实际照片统计时段数量、长度分布、可进入对比的段数，再调整
 - 去掉 0.5 系数并新增 `environment_edge` 后，边数和建图耗时的变化
 

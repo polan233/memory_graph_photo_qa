@@ -36,4 +36,4 @@
 
 ## Configuration
 
-滑窗 prompt 正文来自 OmniQuery，已删除 theme 句子和按仓库根加载 `.env` 的逻辑。滑窗 prompt（composite、merge、semantic knowledge）仍读 `PROMPT_LANGUAGE`，默认 `zh`，在 import prompt 模块时绑定。照片信息提取的 prompt 在 `mgx/vlm/prompts.py`，固定中文，不读这个变量。Baseline 不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
+滑窗 prompt 正文来自 OmniQuery，已删除 theme 句子和按仓库根加载 `.env` 的逻辑。滑窗 prompt（composite、merge、semantic knowledge）仍读 `PROMPT_LANGUAGE`，默认 `zh`，在 import prompt 模块时绑定。照片信息提取的 prompt 在 `mgx/vlm/prompts.py`，固定中文（OCR 用百炼内置英文 prompt），不读这个变量。Baseline 不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
