@@ -78,18 +78,18 @@ def admin_similarity(left: dict | None, right: dict | None) -> dict | None:
     la, rb = normalize_admin(left), normalize_admin(right)
     if la is None or rb is None:
         return None
-    for level in ("country", "province"):
-        if getattr(la, level) != getattr(rb, level):
-            return {"admin_sim": 0.0, "match_level": level, "matched_field": level, "mismatch": True}
+    if la.country != rb.country:
+        return {"admin_sim": 0.0, "match_level": "country", "matched_field": "country", "mismatch": True}
 
     checks = [
+        ("province", la.province == rb.province),
         ("city", la.city == rb.city),
         ("district", _same_district(la, rb)),
         ("township", _same_township(la, rb)),
         ("street", bool(la.street and rb.street and la.street == rb.street)),
         ("place", bool(la.place and rb.place and la.place == rb.place)),
     ]
-    finest_level = "province"
+    finest_level = "country"
     for level, ok in checks:
         if not ok:
             break

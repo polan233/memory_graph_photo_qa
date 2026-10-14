@@ -35,9 +35,10 @@ def test_amap_other_district_is_city():
     assert (out["admin_sim"], out["match_level"]) == (0.70, "city")
 
 
-def test_amap_other_province_is_mismatch():
+def test_amap_other_province_is_country():
     out = admin_similarity(HUANGPU, amap("福建省", "厦门市", "思明区", "350203"))
-    assert out["admin_sim"] == 0.0 and out["mismatch"]
+    assert (out["admin_sim"], out["match_level"], out["matched_field"]) == (0.25, "country", "country")
+    assert "mismatch" not in out
 
 
 def test_offline_levels():
@@ -45,12 +46,13 @@ def test_offline_levels():
     assert admin_similarity(KYOTO, offline("Kyoto", "Kyōto Shi", "Arashiyama"))["admin_sim"] == 0.85
     gion = admin_similarity(KYOTO, offline("Kyoto", "Kyōto Shi", "Gion"))
     assert (gion["admin_sim"], gion["match_level"]) == (0.70, "city")
-    assert admin_similarity(KYOTO, offline("Tokyo", "Shibuya-ku", "Shibuya"))["admin_sim"] == 0.0
+    tokyo = admin_similarity(KYOTO, offline("Tokyo", "Shibuya-ku", "Shibuya"))
+    assert (tokyo["admin_sim"], tokyo["match_level"]) == (0.25, "country")
 
 
 def test_offline_japan_vs_amap_china():
     out = admin_similarity(KYOTO, HUANGPU)
-    assert out["admin_sim"] == 0.0 and out["mismatch"]
+    assert (out["admin_sim"], out["match_level"], out["mismatch"]) == (0.0, "country", True)
 
 
 def test_same_province_name_in_other_country_is_mismatch():

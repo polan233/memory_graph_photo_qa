@@ -73,14 +73,41 @@ def test_amap_admin_untouched():
     assert localize_admin(amap, invoke=lambda p: pytest.fail("called")) == amap
 
 
-def test_concurrent_same_tuple_calls_model_once(cache_file):
-    stub = Stub(KYOTO_ZH, delay=0.05)
-    results = []
-    threads = [threading.Thread(target=lambda: results.append(localize_admin(KYOTO, invoke=stub))) for _ in range(8)]
+def _run_threads(targets):
+    threads = [threading.Thread(target=t) for t in targets]
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
-    assert len(stub.prompts) == 1
+        t.join(timeout=10)
+    assert not any(t.is_alive() for t in threads)
+
+
+def test_concurrent_same_tuple(cache_file):
+    stub = Stub(KYOTO_ZH, delay=0.05)
+    results = []
+    _run_threads([lambda: results.append(localize_admin(KYOTO, invoke=stub))] * 8)
+    assert 1 <= len(stub.prompts) <= 8
     assert [r["city"] for r in results] == ["京都市"] * 8
-    assert json.loads(cache_file.read_text(encoding="utf-8"))
+    assert json.loads(cache_file.read_text(encoding="utf-8")) == {"Japan|Kyoto|Kyōto Shi|Arashiyama": KYOTO_ZH}
+
+
+def test_model_call_outside_lock(cache_file):
+    barrier = threading.Barrier(2, timeout=5)
+    osaka = canonical_admin({"country": "Japan", "province": "Osaka", "city": "Ōsaka Shi"}, "reverse_geocode")
+    osaka_zh = {"country": "日本", "province": "大阪府", "city": "大阪市", "district": ""}
+
+    def invoke_for(reply):
+        def invoke(prompt):
+            barrier.wait()
+            return reply
+        return invoke
+
+    results = {}
+    _run_threads([
+        lambda: results.update(kyoto=localize_admin(KYOTO, invoke=invoke_for(KYOTO_ZH))),
+        lambda: results.update(osaka=localize_admin(osaka, invoke=invoke_for(osaka_zh))),
+    ])
+    assert (results["kyoto"]["city"], results["osaka"]["city"]) == ("京都市", "大阪市")
+    assert set(json.loads(cache_file.read_text(encoding="utf-8"))) == {
+        "Japan|Kyoto|Kyōto Shi|Arashiyama", "Japan|Osaka|Ōsaka Shi|",
+    }

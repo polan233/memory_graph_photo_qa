@@ -34,7 +34,8 @@ district：{district}
 
 Invoke = Callable[[str], Optional[Any]]
 
-# Ingest geocodes from worker threads; one lock covers read-check-call-write of the shared cache file.
+# Ingest geocodes from worker threads. The lock guards only cache file reads and merge-writes, never the
+# model call, so concurrent misses on one tuple may each call the model.
 _LOCK = threading.Lock()
 
 
@@ -48,24 +49,30 @@ def default_invoke(prompt: str) -> Optional[Any]:
     return invoke_json_with_backoff(QwenEngine(model_name=topic_text_model(), max_retries=0), prompt)
 
 
+def _read_cache(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
 def _translate(names: tuple[str, ...], invoke: Invoke) -> dict | None:
     path = cache_path()
     key = "|".join(names)
     with _LOCK:
-        cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if key in cache:
-            return cache[key]
-        if not os.getenv("DASHSCOPE_API_KEY"):
-            return None
-        data = invoke(GEO_PROMPT.format(**dict(zip(NAME_LEVELS, names))))
-        if not (isinstance(data, dict) and all(isinstance(data.get(k), str) for k in NAME_LEVELS)):
-            return None
-        cache[key] = {k: data[k].strip() for k in NAME_LEVELS}
+        cached = _read_cache(path).get(key)
+    if cached is not None:
+        return cached
+    if not os.getenv("DASHSCOPE_API_KEY"):
+        return None
+    data = invoke(GEO_PROMPT.format(**dict(zip(NAME_LEVELS, names))))
+    if not (isinstance(data, dict) and all(isinstance(data.get(k), str) for k in NAME_LEVELS)):
+        return None
+    zh = {k: data[k].strip() for k in NAME_LEVELS}
+    with _LOCK:
+        cache = _read_cache(path) | {key: zh}
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, path)
-        return cache[key]
+    return zh
 
 
 def localize_admin(admin: dict, *, invoke: Invoke = default_invoke) -> dict:
