@@ -7,7 +7,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from mgx.graph.schema import connect_graph_db
+from mgx.graph.context_units import context_units_from_node, refresh_context_text_units_for_nodes
+from mgx.graph.schema import ExplorerNode, connect_graph_db
+from mgx.photo_io.admin_schema import canonical_admin
 from mgx.photo_io.manifest import create_run
 
 
@@ -184,3 +186,68 @@ def test_retrieve_with_address_cross_selects(tmp_path, monkeypatch):
     for item in out["results"]:
         assert "photo_id" in item
         assert "matched_domains" in item
+
+
+AMAP_ADMIN = canonical_admin(
+    {"formatted_address": "上海市黄浦区南京东路街道南京东路100号", "province": "上海市", "city": "上海市",
+     "district": "黄浦区", "adcode": "310101"},
+    "amap",
+)
+OFFLINE_ADMIN = canonical_admin(
+    {"formatted_address": "Kyōto Shi, Kyoto, Arashiyama, Japan", "country": "Japan", "province": "Kyoto",
+     "city": "Kyōto Shi", "district": "Arashiyama"},
+    "reverse_geocode",
+)
+
+
+def test_address_unit_from_admin():
+    node = ExplorerNode(1, 1, {"location": {"admin": OFFLINE_ADMIN | {"formatted_address": ""}}})
+    units = [u for u in context_units_from_node(node) if u["unit_type"] == "address"]
+    assert [(u["alias_kind"], u["text"]) for u in units] == [("location", "Japan Kyoto Kyōto Shi Arashiyama")]
+    assert not [u for u in context_units_from_node(ExplorerNode(2, 2, {"location": {"admin": {}}})) if u["unit_type"] == "address"]
+
+
+def _admin_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
+    monkeypatch.setenv("MGX_DATA_ROOT", str(tmp_path))
+    photo = tmp_path / "p.jpg"
+    photo.write_bytes(b"x")
+    run_id = create_run([photo], data_root=tmp_path)
+    graph_path = tmp_path / "runs" / run_id / "graph.db"
+    graph_path.unlink(missing_ok=True)
+    graph = connect_graph_db(graph_path)
+    nodes = []
+    for pid, admin in ((1, AMAP_ADMIN), (2, OFFLINE_ADMIN)):
+        payload = {"photo_id": pid, "ai_event": "散步", "location": {"full": admin["formatted_address"], "admin": admin}}
+        cur = graph.execute(
+            "INSERT INTO nodes (photo_id, type, payload_json) VALUES (?, 'memory', ?)",
+            (pid, json.dumps(payload, ensure_ascii=False)),
+        )
+        nodes.append(ExplorerNode(int(cur.lastrowid), pid, payload))
+    refresh_context_text_units_for_nodes(graph, nodes)
+    graph.commit()
+    graph.close()
+
+    def fake_embed(texts):
+        def vec(t):
+            t = t.lower()
+            return [1.0, 0.0, 0.0] if "上海" in t else [0.0, 1.0, 0.0] if "kyoto" in t else [0.0, 0.0, 1.0]
+        return [vec(t) for t in texts]
+
+    monkeypatch.setattr("mgx.retrieve.nl.embed_texts", fake_embed)
+    monkeypatch.setattr("mgx.graph.context_units.embed_texts", fake_embed)
+    return run_id
+
+
+def _addr_scores(out):
+    return {r["photo_id"]: r["matched_domains"]["addr"] for r in out["results"]}
+
+
+@pytest.mark.parametrize("address, hit, miss", [("上海黄浦", 1, 2), ("Kyoto Arashiyama", 2, 1)])
+def test_address_matches_through_admin(tmp_path, monkeypatch, address, hit, miss):
+    run_id = _admin_run(tmp_path, monkeypatch)
+    from mgx.retrieve.nl import retrieve_photos_by_nl
+
+    scores = _addr_scores(retrieve_photos_by_nl(run_id, nl_description="散步", address=address, data_root=tmp_path))
+    assert scores[hit] == pytest.approx(1.0)
+    assert scores[miss] == pytest.approx(0.0)

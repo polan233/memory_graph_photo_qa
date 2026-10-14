@@ -184,9 +184,12 @@ def retrieve_photos_by_nl(
         if time_range:
             domain_hits["time_struct"] = _time_struct_hits(graph_conn, time_range)
         if address:
-            domain_hits["addr"] = _embed_domain(
+            addr_hits = _embed_domain(
                 graph_conn, address, unit_types=["alias"], alias_kinds=["location"]
             )
+            for pid, sc in _embed_domain(graph_conn, address, unit_types=["address"]).items():
+                addr_hits[pid] = max(addr_hits.get(pid, 0.0), sc)
+            domain_hits["addr"] = addr_hits
         if time_alias:
             domain_hits["time_alias"] = _embed_domain(
                 graph_conn, time_alias, unit_types=["alias"], alias_kinds=["time"]

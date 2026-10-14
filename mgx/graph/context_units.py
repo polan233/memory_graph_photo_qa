@@ -1,4 +1,4 @@
-"""Per-graph text evidence units (AI semantics and VLM objects)."""
+"""Per-graph text evidence units (AI semantics, VLM objects, admin address)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Sequence
 
 from mgx.graph.common import TEXT_EMBED_MODEL, cosine_similarity, embed_texts
 from mgx.graph.schema import ExplorerNode
+from mgx.photo_io.admin_schema import admin_address_text
 
 DEFAULT_MODEL = TEXT_EMBED_MODEL
 _AI_SEMANTIC_FIELDS = (("ai_time", "time"), ("ai_location", "location"), ("ai_event", "event"))
@@ -33,6 +34,13 @@ def context_units_from_node(node: ExplorerNode) -> List[Dict[str, Any]]:
         text = str(obj).strip()
         if text:
             units.append({"unit_type": "object", "alias_kind": "object", "text": text, "payload": {}})
+    admin = (node.payload.get("location") or {}).get("admin") or {}
+    address = admin_address_text(admin)
+    if address:
+        units.append({
+            "unit_type": "address", "alias_kind": "location", "text": address,
+            "payload": {"source": admin.get("source", "")},
+        })
     return units
 
 
