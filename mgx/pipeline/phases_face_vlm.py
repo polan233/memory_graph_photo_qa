@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from mgx.concurrency import thread_map
 from mgx.config import CACHE_ROOT_PATH, DATA_ROOT
 from mgx.media.face import detect_faces
 from mgx.photo_io.db import connect_run_db, insert_faces
@@ -55,13 +56,15 @@ def run_vlm_semantics(run_id: str, *, data_root: Path | None = None, invoke: Inv
     out_dir = vlm_cache_dir(run_id, root)
     conn, rows = _photos(run_id, root)
     conn.close()
-    done = 0
-    for row in rows:
+
+    def extract(row) -> bool:
         cached = load_vlm(out_dir, row["id"])
         if missing_groups(cached):
             merged = extract_missing(_image_path(row), cached, invoke=invoke)
             if merged != cached:
                 save_vlm(out_dir, row["id"], merged)
             cached = merged
-        done += not missing_groups(cached)
+        return not missing_groups(cached)
+
+    done = sum(thread_map(extract, rows))
     return {"photo_count": len(rows), "done": done, "failed": len(rows) - done}

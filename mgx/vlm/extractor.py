@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from mgx.concurrency import thread_map
 from mgx.vlm.prompts import ENVIRONMENT_PROMPT, OBJECTS_PROMPT, OCR_PROMPT, SHARED_PROMPT
 
 MAX_OBJECTS = 20
@@ -75,11 +76,14 @@ def missing_groups(cached: dict) -> list[str]:
 
 
 def extract_missing(image_path: Path, cached: dict, *, invoke: Invoke) -> dict:
-    """Run only the calls whose fields are absent; a failed call leaves its fields absent."""
+    """Run only the calls whose fields are absent, concurrently; a failed call leaves its fields absent."""
+    groups = missing_groups(cached)
+    replies = thread_map(
+        lambda group: invoke(_GROUP_PROMPTS[group], image_path, ocr_model() if group == "ocr" else vlm_model()),
+        groups,
+    )
     out = dict(cached)
-    for group in missing_groups(cached):
-        model = ocr_model() if group == "ocr" else vlm_model()
-        data = invoke(_GROUP_PROMPTS[group], image_path, model)
+    for group, data in zip(groups, replies):
         if group == "ocr" and isinstance(data, str):
             data = ocr_fields(data)
         if isinstance(data, dict) and all(field in data for field in GROUP_FIELDS[group]):

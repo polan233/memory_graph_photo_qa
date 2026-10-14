@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 
 from mgx.vlm.extractor import extract_missing, missing_groups, normalize_objects
@@ -32,8 +33,10 @@ def test_four_calls_parse_fields_and_use_models(monkeypatch):
         "caption": "c", "activity": "a", "fuzzy_time": "t", "fuzzy_location": "",
         "objects": ["杯", "狗"], "environment": "室内餐厅", "text_blocks": ["牌"], "all_text": "牌",
     }
-    assert [p for p, _ in calls] == [SHARED_PROMPT, OBJECTS_PROMPT, ENVIRONMENT_PROMPT, OCR_PROMPT]
-    assert [m for _, m in calls] == ["qwen3.8-max"] * 3 + ["qwen-vl-ocr"]
+    assert len(calls) == 4 and dict(calls) == {
+        SHARED_PROMPT: "qwen3.8-max", OBJECTS_PROMPT: "qwen3.8-max",
+        ENVIRONMENT_PROMPT: "qwen3.8-max", OCR_PROMPT: "qwen-vl-ocr",
+    }
 
 
 def test_failed_call_leaves_its_fields_absent():
@@ -92,9 +95,20 @@ def test_only_missing_groups_are_called():
     calls = []
     responses = {OBJECTS_PROMPT: {"objects": ["杯"]}, ENVIRONMENT_PROMPT: {"environment": "户外"}}
     out = extract_missing(IMG, cached, invoke=_invoke(responses, calls))
-    assert [p for p, _ in calls] == [OBJECTS_PROMPT, ENVIRONMENT_PROMPT]
+    assert sorted(p for p, _ in calls) == sorted([OBJECTS_PROMPT, ENVIRONMENT_PROMPT])
     assert out["objects"] == ["杯"] and out["environment"] == "户外"
     assert missing_groups(FULL) == []
+
+
+def test_missing_group_calls_run_concurrently(monkeypatch):
+    monkeypatch.delenv("MGX_CONCURRENCY", raising=False)
+    barrier = threading.Barrier(4, timeout=5)
+
+    def invoke(prompt, image, model):
+        barrier.wait()
+        return FULL
+
+    assert extract_missing(IMG, {}, invoke=invoke) == FULL
 
 
 def test_normalize_objects_caps_and_dedupes():
