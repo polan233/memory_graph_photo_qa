@@ -4,11 +4,11 @@ from mgx.baseline.memories import info_to_memory, sort_memories
 def test_memory_uses_exif_and_amap_not_vlm_time():
     info = {
         "caption": "合影",
-        "objects": "学位服",
+        "objects": ["学位服"],
         "environment": "操场",
         "activity": "毕业",
-        "emotion": "高兴",
         "all_text": "",
+        "text_blocks": [],
         "fuzzy_time": "白天",
         "fuzzy_location": "校园",
         "time": "1999-01-01T00:00:00",
@@ -19,14 +19,13 @@ def test_memory_uses_exif_and_amap_not_vlm_time():
     assert memory["time"] == "2022-01-25T19:14:42"
     assert memory["address_full"] == "云南省昆明市五华区"
     assert memory["caption"] == "合影"
-    assert memory["objects"] == "学位服"
-    assert "theme_tag" not in memory
+    assert memory["objects"] == ["学位服"]
     assert memory["people"] == ""
     assert memory["note"] == ""
     assert set(memory) == {
         "memory_id", "time", "address_full", "fuzzy_time", "fuzzy_location",
         "caption", "note", "objects", "people", "environment", "activity",
-        "emotion", "all_text",
+        "all_text", "text_blocks",
     }
 
 

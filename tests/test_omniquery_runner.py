@@ -32,42 +32,55 @@ def _make_run(tmp_path: Path, jpeg_path: str | None = "same") -> tuple[str, Path
     )
     conn.commit()
     conn.close()
+    _write_vlm(tmp_path, run_id, 1)
     return run_id, photo
 
 
-def _stubs(calls: list):
-    def invoke_info(prompt, image, model_name):
-        calls.append(image)
-        return {"json": {"objects": ["树"], "environment": "户外", "activity": "走", "emotion": "", "caption": "树", "text_blocks": ["牌"], "all_text": "", "fuzzy_time": "白天", "fuzzy_location": "校园"}}
+FULL_INFO = {
+    "caption": "树", "activity": "走", "fuzzy_time": "白天", "fuzzy_location": "校园",
+    "objects": ["树"], "environment": "户外", "text_blocks": ["牌"], "all_text": "牌",
+}
 
+
+def _write_vlm(tmp_path: Path, run_id: str, photo_id: int, **overrides) -> None:
+    d = tmp_path / "runs" / run_id / "cache" / "vlm"
+    d.mkdir(parents=True, exist_ok=True)
+    data = {**FULL_INFO, **overrides, "photo_id": photo_id}
+    (d / f"{photo_id}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _invoke_text(prompts: list | None = None):
     def invoke_text(prompt):
+        if prompts is not None:
+            prompts.append(prompt)
         return {"json": {"composite_contexts": [{"event_name": "散步", "memory_ids": ["1"]}], "knowledge": [{"knowledge": "常在校园走路", "memory_ids": ["1"]}]}}
-
-    return invoke_info, invoke_text
+    return invoke_text
 
 
 def test_runner_writes_report_without_graph(tmp_path: Path):
-    run_id, photo = _make_run(tmp_path)
-    calls: list = []
-    invoke_info, invoke_text = _stubs(calls)
+    run_id, _ = _make_run(tmp_path)
+    prompts: list = []
 
-    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_info=invoke_info, invoke_text=invoke_text)
+    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_text=_invoke_text(prompts))
     db = tmp_path / "runs" / run_id / "baseline.db"
     conn = sqlite3.connect(db)
     row = conn.execute(
-        "SELECT exif_time, caption, memory_id, people, note, text_blocks, address_nearest_poi FROM photo_info WHERE photo_id=1"
+        "SELECT exif_time, caption, memory_id, people, note, text_blocks, address_nearest_poi, objects, environment FROM photo_info WHERE photo_id=1"
     ).fetchone()
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(photo_info)")}
     contexts = conn.execute("SELECT stage, window_index FROM composite_contexts").fetchall()
     knowledge = conn.execute(
         "SELECT knowledge_type, title, summary, knowledge_json, source_run_id FROM akb_knowledge"
     ).fetchall()
     conn.close()
     assert row[0] == "2022-01-25T19:14:42"
-    assert row[1]
+    assert row[1] == "树"
     assert row[2:5] == ("1", "", "")
     assert json.loads(row[5]) == ["牌"]
     assert row[6] == "附中"
-    assert len(contexts) >= 1
+    assert json.loads(row[7]) == ["树"]
+    assert row[8] == "户外"
+    assert "emotion" not in cols
     assert contexts[0] == ("window", 1)
     assert knowledge[0][0] == "omniquery"
     assert knowledge[0][2] == "常在校园走路"
@@ -75,33 +88,27 @@ def test_runner_writes_report_without_graph(tmp_path: Path):
     assert knowledge_payload["memory_ids"] == ["1"]
     assert knowledge_payload["stage"] == "window"
     assert knowledge[0][4] == run_id
-    assert len(calls) == 7
-    assert calls[0] == str(photo.resolve())
+    assert any("户外" in p for p in prompts) and not any("emotion" in p for p in prompts)
     assert not (tmp_path / "runs" / run_id / "graph.db").exists()
 
 
 def test_runner_info_only_and_manifest_path_fallback(tmp_path: Path):
     run_id, photo = _make_run(tmp_path, jpeg_path=None)
-    calls: list = []
-    invoke_info, _ = _stubs(calls)
 
-    run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_info=invoke_info)
+    run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True)
     conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
-    count = conn.execute("SELECT COUNT(*) FROM photo_info").fetchone()[0]
+    jpeg = conn.execute("SELECT jpeg_path FROM photo_info").fetchone()[0]
     others = [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("composite_contexts", "akb_knowledge")]
     conn.close()
-    assert count == 1
+    assert jpeg == str(photo.resolve())
     assert others == [0, 0]
-    assert calls[0] == str(photo.resolve())
-    assert not (tmp_path / "runs" / run_id / "graph.db").exists()
 
 
 def test_runner_embeds_knowledge_only_when_skip_embedding(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
     run_id, _ = _make_run(tmp_path)
-    invoke_info, invoke_text = _stubs([])
 
-    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_info=invoke_info, invoke_text=invoke_text)
+    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_text=_invoke_text())
     conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
     title_vec, summary_vec = conn.execute("SELECT title_embedding_json, summary_embedding_json FROM akb_knowledge").fetchone()
     conn.close()
@@ -109,7 +116,7 @@ def test_runner_embeds_knowledge_only_when_skip_embedding(tmp_path: Path, monkey
     assert len(json.loads(summary_vec)) == 64
 
 
-def test_runner_limit_extracts_first_photo_only_and_skips_text(tmp_path: Path):
+def test_runner_limit_reads_first_photo_only_and_skips_text(tmp_path: Path):
     run_id, _ = _make_run(tmp_path)
     second = tmp_path / "b.jpg"
     second.write_bytes(b"jpeg")
@@ -117,30 +124,24 @@ def test_runner_limit_extracts_first_photo_only_and_skips_text(tmp_path: Path):
     upsert_photo(conn, photo_id=2, path=str(second), jpeg_path=str(second), exif_time=None, address_full=None, address_nearest_poi=None, embedding_json=None)
     conn.commit()
     conn.close()
-    calls: list = []
-    invoke_info, _ = _stubs(calls)
 
     def invoke_text(prompt):
         raise AssertionError("invoke_text must not be called when info_only")
 
-    result = run_omniquery_baseline(
-        run_id, data_root=tmp_path, info_only=True, invoke_info=invoke_info, invoke_text=invoke_text, limit=1
-    )
+    result = run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_text=invoke_text, limit=1)
     conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
     ids = [r[0] for r in conn.execute("SELECT photo_id FROM photo_info")]
     conn.close()
     assert result["photo_count"] == 1
     assert ids == [1]
-    assert len(calls) == 7
 
 
 def test_runner_stores_real_embedding_when_api_key_set(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("DASHSCOPE_API_KEY", "dummy")
     monkeypatch.setattr("mgx.baseline.store.embed_texts", lambda texts: [[0.5, 0.25] for _ in texts])
     run_id, _ = _make_run(tmp_path)
-    invoke_info, invoke_text = _stubs([])
 
-    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_info=invoke_info, invoke_text=invoke_text)
+    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_text=_invoke_text())
     conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
     title_vec, summary_vec = conn.execute("SELECT title_embedding_json, summary_embedding_json FROM akb_knowledge").fetchone()
     conn.close()
@@ -150,57 +151,22 @@ def test_runner_stores_real_embedding_when_api_key_set(tmp_path: Path, monkeypat
 
 def test_runner_leaves_embedding_null_without_key_or_skip(tmp_path: Path):
     run_id, _ = _make_run(tmp_path)
-    invoke_info, invoke_text = _stubs([])
 
-    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_info=invoke_info, invoke_text=invoke_text)
+    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_text=_invoke_text())
     conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
     vecs = conn.execute("SELECT title_embedding_json, summary_embedding_json FROM akb_knowledge").fetchone()
     conn.close()
     assert vecs == (None, None)
 
 
-def test_runner_uses_seeded_info_cache_without_invoking(tmp_path: Path):
+def test_runner_refuses_incomplete_vlm_cache(tmp_path: Path):
     run_id, _ = _make_run(tmp_path)
-    cache = tmp_path / "runs" / run_id / "cache" / "omniquery_info"
-    cache.mkdir(parents=True)
-    (cache / "1.json").write_text(json.dumps({"caption": "缓存标题", "text_blocks": []}, ensure_ascii=False), encoding="utf-8")
+    data = {k: v for k, v in FULL_INFO.items() if k != "environment"}
+    (tmp_path / "runs" / run_id / "cache" / "vlm" / "1.json").write_text(json.dumps(data), encoding="utf-8")
 
-    def invoke_info(prompt, image, model_name):
-        raise AssertionError("invoke_info must not be called on cache hit")
-
-    run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_info=invoke_info)
-    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
-    caption = conn.execute("SELECT caption FROM photo_info WHERE photo_id=1").fetchone()[0]
-    conn.close()
-    assert caption == "缓存标题"
-
-
-def test_runner_commits_first_photo_when_second_fails_and_keeps_cache(tmp_path: Path):
-    run_id, _ = _make_run(tmp_path)
-    second = tmp_path / "b.jpg"
-    second.write_bytes(b"jpeg")
-    conn = connect_run_db(tmp_path / "runs" / run_id / "run.db")
-    upsert_photo(conn, photo_id=2, path=str(second), jpeg_path=str(second), exif_time=None, address_full=None, address_nearest_poi=None, embedding_json=None)
-    conn.commit()
-    conn.close()
-    invoke_ok, _ = _stubs([])
-
-    def invoke_info(prompt, image, model_name):
-        if image == str(second):
-            raise RuntimeError("boom")
-        return invoke_ok(prompt, image, model_name)
-
-    with pytest.raises(RuntimeError):
-        run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_info=invoke_info)
-    base = tmp_path / "runs" / run_id
-    conn = sqlite3.connect(base / "baseline.db")
-    ids = [r[0] for r in conn.execute("SELECT photo_id FROM photo_info")]
-    conn.close()
-    assert ids == [1]
-    assert (base / "cache" / "omniquery_info" / "1.json").exists()
-
-    run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_info=lambda *a: invoke_ok(*a))
-    assert (base / "cache" / "omniquery_info" / "2.json").exists()
+    with pytest.raises(RuntimeError, match=r"\[1\]"):
+        run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True)
+    assert not (tmp_path / "runs" / run_id / "baseline.db").exists()
 
 
 def test_is_multi_days_null_string_and_bool_mapping():

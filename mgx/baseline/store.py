@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS photo_info (
     objects TEXT,
     environment TEXT,
     activity TEXT,
-    emotion TEXT,
     caption TEXT,
     text_blocks TEXT,
     all_text TEXT,
@@ -64,7 +63,7 @@ CREATE TABLE IF NOT EXISTS akb_knowledge (
 
 _PHOTO_COLUMNS = (
     "photo_id", "memory_id", "jpeg_path", "exif_time", "address_full", "address_nearest_poi",
-    "address_admin_json", "objects", "environment", "activity", "emotion", "caption",
+    "address_admin_json", "objects", "environment", "activity", "caption",
     "text_blocks", "all_text", "fuzzy_time", "fuzzy_location", "people", "note",
 )
 
@@ -81,8 +80,9 @@ def _memory_ids(value) -> list:
 
 def insert_photo_info(conn: sqlite3.Connection, row: dict) -> None:
     values = dict(row, memory_id=str(row["photo_id"]), people="", note="")
-    if isinstance(values.get("text_blocks"), list):
-        values["text_blocks"] = json.dumps(values["text_blocks"], ensure_ascii=False)
+    for key in ("objects", "text_blocks"):
+        if isinstance(values.get(key), list):
+            values[key] = json.dumps(values[key], ensure_ascii=False)
     conn.execute(
         f"INSERT INTO photo_info ({', '.join(_PHOTO_COLUMNS)}) VALUES ({', '.join('?' * len(_PHOTO_COLUMNS))})",
         [values.get(col) for col in _PHOTO_COLUMNS],

@@ -4,7 +4,7 @@ _MISSING_TIME = 2**62
 _FIELDS = (
     "memory_id", "time", "address_full", "fuzzy_time", "fuzzy_location",
     "caption", "note", "objects", "people", "environment", "activity",
-    "emotion", "all_text",
+    "all_text", "text_blocks",
 )
 
 
@@ -27,12 +27,12 @@ def info_to_memory(info: dict, *, photo_id: int, exif_time: str | None, address_
         "fuzzy_location": info.get("fuzzy_location") or "",
         "caption": info.get("caption") or "",
         "note": "",
-        "objects": info.get("objects") or "",
+        "objects": info.get("objects") or [],
         "people": "",
         "environment": info.get("environment") or "",
         "activity": info.get("activity") or "",
-        "emotion": info.get("emotion") or "",
         "all_text": info.get("all_text") or "",
+        "text_blocks": info.get("text_blocks") or [],
     }
     return {key: memory[key] for key in _FIELDS}
 

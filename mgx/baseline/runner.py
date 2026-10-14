@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from mgx.baseline.info_extractor import extract_photo_info
 from mgx.baseline.memories import info_to_memory, sort_memories
 from mgx.baseline.store import (
     connect_baseline_db,
@@ -16,15 +14,10 @@ from mgx.baseline.store import (
 from mgx.baseline.topic_extractor import extract_topics
 from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import load_manifest, run_dir
+from mgx.vlm.cache import load_vlm, vlm_cache_dir
+from mgx.vlm.extractor import GROUP_FIELDS, missing_groups
 
-
-def _photo_info(cache_dir: Path, photo_id: int, jpeg_path: str, invoke_info) -> dict:
-    cache_file = cache_dir / f"{photo_id}.json"
-    if cache_file.exists():
-        return json.loads(cache_file.read_text(encoding="utf-8"))
-    info = extract_photo_info(jpeg_path, invoke=invoke_info)
-    cache_file.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-    return info
+INFO_FIELDS = tuple(field for fields in GROUP_FIELDS.values() for field in fields)
 
 
 def run_omniquery_baseline(
@@ -32,7 +25,6 @@ def run_omniquery_baseline(
     *,
     data_root: Path,
     info_only: bool = False,
-    invoke_info=None,
     invoke_text=None,
     limit: int | None = None,
 ) -> dict:
@@ -42,23 +34,25 @@ def run_omniquery_baseline(
     photos = run_conn.execute("SELECT * FROM photos ORDER BY id LIMIT ?", (-1 if limit is None else limit,)).fetchall()
     run_conn.close()
 
+    vlm_dir = vlm_cache_dir(run_id, data_root)
+    infos = {photo["id"]: load_vlm(vlm_dir, photo["id"]) for photo in photos}
+    incomplete = [photo_id for photo_id, info in infos.items() if missing_groups(info)]
+    if incomplete:
+        raise RuntimeError(f"VLM cache incomplete for photo ids {incomplete}; run the vlm_semantics phase first")
+
     db_path = base / "baseline.db"
     db_path.unlink(missing_ok=True)
     conn = connect_baseline_db(db_path)
 
-    cache_dir = base / "cache" / "omniquery_info"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-
     memories = []
     for photo in photos:
         photo_id = photo["id"]
-        jpeg_path = photo["jpeg_path"] or manifest_paths[photo_id]
-        info = _photo_info(cache_dir, photo_id, jpeg_path, invoke_info)
+        info = {field: infos[photo_id][field] for field in INFO_FIELDS}
         insert_photo_info(
             conn,
             {
                 "photo_id": photo_id,
-                "jpeg_path": jpeg_path,
+                "jpeg_path": photo["jpeg_path"] or manifest_paths[photo_id],
                 "exif_time": photo["exif_time"],
                 "address_full": photo["address_full"],
                 "address_nearest_poi": photo["address_nearest_poi"],
@@ -66,10 +60,10 @@ def run_omniquery_baseline(
                 **info,
             },
         )
-        conn.commit()
         memories.append(
             info_to_memory(info, photo_id=photo_id, exif_time=photo["exif_time"], address_full=photo["address_full"])
         )
+    conn.commit()
 
     context_count = knowledge_count = 0
     if not info_only:

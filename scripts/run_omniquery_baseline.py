@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import os
 import sys
 from pathlib import Path
@@ -16,10 +15,6 @@ if str(ROOT) not in sys.path:
 from mgx.baseline.runner import run_omniquery_baseline
 from mgx.config import DATA_ROOT
 from mgx.llm import QwenEngine, invoke_engine_json
-
-
-def _data_url(path: str) -> str:
-    return f"data:image/jpeg;base64,{base64.b64encode(Path(path).read_bytes()).decode()}"
 
 
 def main() -> int:
@@ -37,9 +32,6 @@ def main() -> int:
             engines[model_name] = QwenEngine(model_name=model_name)
         return engines[model_name]
 
-    def invoke_info(prompt, image, model_name):
-        return invoke_engine_json(engine(model_name), prompt, image=_data_url(image))
-
     text_model = os.getenv("TOPIC_TEXT_MODEL", "qwen3-max")
 
     def invoke_text(prompt):
@@ -49,7 +41,6 @@ def main() -> int:
         args.run_id,
         data_root=args.data_root,
         info_only=args.info_only,
-        invoke_info=invoke_info,
         invoke_text=invoke_text,
         limit=args.limit,
     )
