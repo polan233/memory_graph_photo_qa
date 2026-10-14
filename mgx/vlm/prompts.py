@@ -1,4 +1,4 @@
-"""Photo info extraction prompts shared by the memory graph and the OmniQuery baseline (Chinese only)."""
+"""Photo info extraction prompts shared by the memory graph and the OmniQuery baseline (Chinese; OCR uses Bailian's built-in prompt)."""
 
 SHARED_PROMPT = """
 <task>分析这张照片，提取以下信息。</task>
@@ -50,18 +50,4 @@ ENVIRONMENT_PROMPT = """
 </output_format>
 """.strip()
 
-OCR_PROMPT = """
-<task>识别这张图片中所有可见的文字。</task>
-
-<instructions>
-  - 包括标志、标签和物体上的文字，屏幕上的文字，可读的手写文字，任何语言的文字，数字和符号
-  - 每段独立的文字作为 text_blocks 中的一项
-  - all_text 是所有文字按阅读顺序合并成的一个字符串
-  - 没有文字时 text_blocks 返回空列表，all_text 返回空字符串 ""
-</instructions>
-
-<output_format>
-只返回一个 JSON 对象，不要输出其他内容：
-{"text_blocks": ["...", "..."], "all_text": "..."}
-</output_format>
-""".strip()
+OCR_PROMPT = "Please output only the text content from the image without any additional descriptions or formatting."

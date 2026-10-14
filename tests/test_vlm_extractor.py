@@ -49,6 +49,29 @@ def test_failed_call_leaves_its_fields_absent():
     assert missing_groups(out) == ["objects"]
 
 
+def test_plain_text_ocr_reply_splits_lines():
+    out = extract_missing(IMG, {}, invoke=_invoke({OCR_PROMPT: "牌\n\n  店名 \n"}, []))
+    assert out["text_blocks"] == ["牌", "店名"] and out["all_text"] == "牌\n店名"
+
+
+def test_empty_ocr_reply_means_no_text():
+    out = extract_missing(IMG, {}, invoke=_invoke({OCR_PROMPT: ""}, []))
+    assert out["text_blocks"] == [] and out["all_text"] == ""
+    assert "ocr" not in missing_groups(out)
+
+
+def test_default_invoke_uses_text_call_only_for_ocr(monkeypatch, tmp_path):
+    from mgx.vlm import extractor
+
+    img = tmp_path / "a.jpg"
+    img.write_bytes(b"x")
+    monkeypatch.setattr(extractor, "_engine", lambda model: model)
+    monkeypatch.setattr("mgx.llm.invoke_text_with_backoff", lambda engine, prompt, image: "text")
+    monkeypatch.setattr("mgx.llm.invoke_json_with_backoff", lambda engine, prompt, image: "json")
+    assert extractor.default_invoke(OCR_PROMPT, img, "m") == "text"
+    assert extractor.default_invoke(SHARED_PROMPT, img, "m") == "json"
+
+
 def test_reply_without_group_keys_counts_as_failure():
     responses = {SHARED_PROMPT: {"error": "x"}}
     out = extract_missing(IMG, {}, invoke=_invoke(responses, []))
@@ -84,5 +107,5 @@ def test_prompts_are_chinese_and_follow_spec():
     for prompt in (SHARED_PROMPT, OBJECTS_PROMPT, ENVIRONMENT_PROMPT, OCR_PROMPT):
         assert "emotion" not in prompt and "未知" not in prompt
     assert "包含动物" in OBJECTS_PROMPT and "不包含人物" in OBJECTS_PROMPT
-    assert '"text_blocks"' in OCR_PROMPT and "未检测到文字" not in OCR_PROMPT
+    assert OCR_PROMPT == "Please output only the text content from the image without any additional descriptions or formatting."
     assert '"environment"' in ENVIRONMENT_PROMPT

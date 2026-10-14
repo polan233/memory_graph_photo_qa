@@ -2,7 +2,7 @@ import httpx
 import openai
 import pytest
 
-from mgx.llm import QwenEngine, invoke_json_with_backoff
+from mgx.llm import QwenEngine, invoke_json_with_backoff, invoke_text_with_backoff
 
 
 class _Engine:
@@ -65,6 +65,32 @@ def test_client_errors_are_not_retried(cls, status):
     engine = _Engine([_status_error(cls, status), '{"a": 1}'])
     assert invoke_json_with_backoff(engine, "p", sleep=delays.append) is None
     assert engine.calls == 1 and delays == []
+
+
+def test_text_empty_reply_is_success_without_sleep():
+    delays = []
+    engine = _Engine([""])
+    assert invoke_text_with_backoff(engine, "p", sleep=delays.append) == ""
+    assert engine.calls == 1 and delays == []
+
+
+def test_text_retries_after_exception():
+    delays = []
+    engine = _Engine([RuntimeError("503"), "牌\n店名"])
+    assert invoke_text_with_backoff(engine, "p", sleep=delays.append) == "牌\n店名"
+    assert delays == [1.0]
+
+
+def test_text_gives_up_after_ten_attempts():
+    engine = _Engine([RuntimeError("x")] * 10)
+    assert invoke_text_with_backoff(engine, "p", sleep=lambda s: None) is None
+    assert engine.calls == 10
+
+
+def test_text_not_found_is_not_retried():
+    engine = _Engine([_status_error(openai.NotFoundError, 404), "牌"])
+    assert invoke_text_with_backoff(engine, "p", sleep=lambda s: None) is None
+    assert engine.calls == 1
 
 
 def test_only_backoff_engines_disable_sdk_retries(monkeypatch):

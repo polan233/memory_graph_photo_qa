@@ -51,6 +51,11 @@ def normalize_objects(raw, limit: int = MAX_OBJECTS) -> list[str]:
     return _strings(raw)[:limit]
 
 
+def ocr_fields(text: str) -> dict:
+    blocks = [line.strip() for line in text.splitlines() if line.strip()]
+    return {"text_blocks": blocks, "all_text": "\n".join(blocks)}
+
+
 def _parse_group(group: str, data: dict) -> dict:
     if group == "objects":
         return {"objects": normalize_objects(data.get("objects"))}
@@ -75,6 +80,8 @@ def extract_missing(image_path: Path, cached: dict, *, invoke: Invoke) -> dict:
     for group in missing_groups(cached):
         model = ocr_model() if group == "ocr" else vlm_model()
         data = invoke(_GROUP_PROMPTS[group], image_path, model)
+        if group == "ocr" and isinstance(data, str):
+            data = ocr_fields(data)
         if isinstance(data, dict) and all(field in data for field in GROUP_FIELDS[group]):
             out.update(_parse_group(group, data))
     return out
@@ -93,6 +100,7 @@ def _engine(model: str):
 
 
 def default_invoke(prompt: str, image_path: Path, model: str) -> Optional[Any]:
-    from mgx.llm import invoke_json_with_backoff
+    from mgx.llm import invoke_json_with_backoff, invoke_text_with_backoff
 
-    return invoke_json_with_backoff(_engine(model), prompt, image=_data_url(Path(image_path)))
+    call = invoke_text_with_backoff if prompt == OCR_PROMPT else invoke_json_with_backoff
+    return call(_engine(model), prompt, image=_data_url(Path(image_path)))

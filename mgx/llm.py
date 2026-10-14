@@ -112,22 +112,23 @@ def invoke_engine_json(
     return {"json": None, "raw": raw[:20000]}
 
 
-def invoke_json_with_backoff(
+def _invoke_with_backoff(
     engine: QwenEngine,
     prompt_text: str,
+    parse: Callable[[str], Optional[Any]],
     *,
-    image: Union[str, Sequence[str], None] = None,
-    max_attempts: int = 10,
-    base_delay: float = 1.0,
-    max_delay: float = 60.0,
-    sleep: Callable[[float], None] = time.sleep,
+    image: Union[str, Sequence[str], None],
+    max_attempts: int,
+    base_delay: float,
+    max_delay: float,
+    sleep: Callable[[float], None],
 ) -> Optional[Any]:
-    """Parsed JSON, or None after `max_attempts` failures; content-filter and client config errors are not retried."""
+    """`parse(reply)`, or None after `max_attempts` failures; content-filter and client config errors are not retried."""
     from openai import AuthenticationError, BadRequestError, NotFoundError, PermissionDeniedError
 
     for attempt in range(max_attempts):
         try:
-            parsed = _parse_json(engine.generate(prompt_text, image=image))
+            parsed = parse(engine.generate(prompt_text, image=image))
         except (NotFoundError, AuthenticationError, PermissionDeniedError, BadRequestError):
             return None
         except Exception as exc:
@@ -139,3 +140,37 @@ def invoke_json_with_backoff(
         if attempt < max_attempts - 1:
             sleep(min(base_delay * 2**attempt, max_delay))
     return None
+
+
+def invoke_json_with_backoff(
+    engine: QwenEngine,
+    prompt_text: str,
+    *,
+    image: Union[str, Sequence[str], None] = None,
+    max_attempts: int = 10,
+    base_delay: float = 1.0,
+    max_delay: float = 60.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Optional[Any]:
+    """Parsed JSON, or None after `max_attempts` failures."""
+    return _invoke_with_backoff(
+        engine, prompt_text, _parse_json,
+        image=image, max_attempts=max_attempts, base_delay=base_delay, max_delay=max_delay, sleep=sleep,
+    )
+
+
+def invoke_text_with_backoff(
+    engine: QwenEngine,
+    prompt_text: str,
+    *,
+    image: Union[str, Sequence[str], None] = None,
+    max_attempts: int = 10,
+    base_delay: float = 1.0,
+    max_delay: float = 60.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Optional[str]:
+    """Raw reply of the first successful call (empty string included), or None after `max_attempts` failures."""
+    return _invoke_with_backoff(
+        engine, prompt_text, lambda reply: reply,
+        image=image, max_attempts=max_attempts, base_delay=base_delay, max_delay=max_delay, sleep=sleep,
+    )
