@@ -36,6 +36,8 @@ def select_seeds(
 
     for kind in TAG_KINDS:
         for label, count in label_counts(photo_tags(graph_conn, kind)).items():
+            if total_photos > 0 and count / total_photos > max_seed_coverage_ratio:
+                continue
             seeds.append({"id": f"alias_{kind}_{label}", "tier": 1, "entity_type": "text_alias",
                           "entity_kind": kind, "entity_label": label,
                           "photo_count": count, "reason": _TAG_REASON[kind]})
@@ -129,6 +131,8 @@ def _select_photo_cluster_seeds(
     # Build pair → {kind, ...} for photos sharing entities
     pair_kinds: dict[tuple, set[str]] = defaultdict(set)
     for ref, data in entity_photos.items():
+        if total_photos > 0 and len(data["photos"]) > max_seed_coverage_ratio * total_photos:
+            continue
         kind = data["kind"]
         photos = sorted(data["photos"])
         for i in range(len(photos)):
