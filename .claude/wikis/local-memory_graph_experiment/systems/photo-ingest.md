@@ -10,6 +10,7 @@
 - `create_run` / `load_manifest` / `run_dir`（`mgx/photo_io/manifest.py`）：分配 `run_id`，写 `run_manifest.json`
 - `extract_photo_metadata`（`mgx/photo_io/exif_meta.py:189`）：时间与 GPS。HEIC 在 exifread 报 `NoParser: hdlr` 时用 pillow_heif + PIL 的 DateTime 标签和 GPS IFD
 - `_address_from_gps`（`mgx/photo_io/exif_meta.py:174`）：WGS84 经 `regeo_from_wgs84` 调高德，写入 `address_full`、最近 POI、`address_admin_json`
+- `regeo_from_wgs84`（`mgx/photo_io/amap_regeo.py`）：`_out_of_china` 判定为境外的坐标直接返回 None，不发请求。网络异常、HTTP 429/5xx、限流 infocode（10004、10014、10019、10020、10021）按 1 s 起翻倍、单次最多 60 s、最多 10 次重试；其他 4xx、其他 infocode（如 10003 日配额、10001 无效 key）和 status 为 1 但没有省份的空结果都直接返回 None。重试耗尽也返回 None，不抛异常
 - `connect_run_db` / `upsert_photo`（`mgx/photo_io/db.py`）：`photos` 表含 `jpeg_path`、`exif_time`、`address_full`、`address_nearest_poi`、`address_admin_json`、`gps_lat`、`gps_lon`
 
 `NO_METADATA=1` 时 `extract_photo_metadata` 返回空字典。
@@ -32,7 +33,7 @@
 
 - `mgx/photo_io/`
 - `scripts/ingest_photos.py`
-- 测试：`tests/test_scan_and_manifest.py`、`tests/test_exif_meta.py`、`tests/test_amap_regeo.py`（后者在工作区，随高德改动一起未提交）
+- 测试：`tests/test_scan_and_manifest.py`、`tests/test_exif_meta.py`、`tests/test_amap_regeo.py`
 
 ## Configuration
 
@@ -43,4 +44,4 @@
 
 ## Dependencies
 
-高德模块 `mgx/photo_io/amap_regeo.py` 在工作区，HEAD `a28ba16` 尚未包含它。`pyproject.toml` 仍列出 `reverse-geocode`；工作区 `requirements.txt` 使用 `requests`。
+高德模块 `mgx/photo_io/amap_regeo.py` 已在提交 `f362aa4` 中入库。`pyproject.toml` 仍列出 `reverse-geocode`；工作区 `requirements.txt` 使用 `requests`。
