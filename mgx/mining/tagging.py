@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,21 +60,25 @@ def default_invoke(prompt: str) -> Optional[Any]:
 
 
 def _model_tags(payload: dict, cache_file: Path, invoke: Invoke) -> dict | None:
-    if cache_file.exists():
-        return json.loads(cache_file.read_text(encoding="utf-8"))
     fields = {
         "environment": str(payload.get("environment") or "").strip(),
         "fuzzy_location": str(payload.get("ai_location") or "").strip(),
         "event": str(payload.get("ai_event") or "").strip(),
         "all_text": str(payload.get("all_text") or "").strip(),
     }
+    if cache_file.exists():
+        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+        if cached.get("inputs") == fields:
+            return {"location": cached["location"], "event": cached["event"]}
     if not any(fields.values()):
         return {"location": [], "event": []}
     data = invoke(TAG_PROMPT.format(**fields))
-    if not isinstance(data, dict):
+    if not (isinstance(data, dict) and {"location", "event"} & data.keys()):
         return None
     tags = {"location": _tag_list(data.get("location")), "event": _tag_list(data.get("event"))}
-    cache_file.write_text(json.dumps(tags, ensure_ascii=False), encoding="utf-8")
+    tmp = cache_file.with_name(cache_file.name + ".tmp")
+    tmp.write_text(json.dumps({"inputs": fields, **tags}, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, cache_file)
     return tags
 
 

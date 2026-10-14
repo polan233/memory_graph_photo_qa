@@ -54,6 +54,36 @@ def test_failed_tag_call_keeps_time_tags_and_writes_no_cache(tmp_path):
     assert not (tmp_path / "tags" / "1.json").exists()
 
 
+def test_tag_cache_regenerates_when_inputs_change(tmp_path):
+    conn = _graph(tmp_path, {1: BEACH})
+    cache_dir = tmp_path / "tags"
+    generate_tags(conn, cache_dir=cache_dir, invoke=lambda p: {"location": ["海边"], "event": ["游泳"]})
+    generate_tags(conn, cache_dir=cache_dir, invoke=lambda p: pytest.fail("cache hit expected"))
+
+    conn.execute(
+        "UPDATE nodes SET payload_json=? WHERE id=1",
+        (json.dumps({**BEACH, "environment": "室内泳池"}, ensure_ascii=False),),
+    )
+    calls = []
+
+    def invoke(prompt):
+        calls.append(prompt)
+        return {"location": ["泳池"], "event": ["游泳"]}
+
+    generate_tags(conn, cache_dir=cache_dir, invoke=invoke)
+    assert len(calls) == 1 and "室内泳池" in calls[0]
+    assert ("location", "泳池") in _alias_rows(conn)
+    cached = json.loads((cache_dir / "1.json").read_text(encoding="utf-8"))
+    assert cached["location"] == ["泳池"] and cached["inputs"]["environment"] == "室内泳池"
+
+
+def test_keyless_tag_reply_counts_as_failure(tmp_path):
+    conn = _graph(tmp_path, {1: BEACH})
+    stats = generate_tags(conn, cache_dir=tmp_path / "tags", invoke=lambda p: {"locations": ["海边"]})
+    assert stats["failed"] == 1
+    assert not (tmp_path / "tags" / "1.json").exists()
+
+
 def test_empty_inputs_skip_model_call(tmp_path):
     conn = _graph(tmp_path, {1: {"ai_time": ""}})
     stats = generate_tags(conn, cache_dir=tmp_path / "tags", invoke=lambda p: pytest.fail("no call expected"))
