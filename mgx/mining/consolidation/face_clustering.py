@@ -21,10 +21,10 @@ def cluster_faces(
     Uses numpy batch cosine similarity + Union-Find for efficient
     O(N²*D) one-shot clustering instead of O(N³) pairwise agglomerative.
 
-    Returns list of {cluster_id, source_ids[], unit_ids[], canonical_label, confidence}.
+    Returns list of {cluster_id, source_ids[], unit_ids[], photo_ids[], canonical_label, confidence}.
     """
     rows = graph_conn.execute("""
-        SELECT cvu.id, cvu.source_id, cve.embedding_json
+        SELECT cvu.id, cvu.photo_id, cvu.source_id, cve.embedding_json
         FROM context_visual_units cvu
         JOIN context_visual_embeddings cve ON cve.visual_unit_id = cvu.id
         WHERE cvu.unit_type = 'face' AND cve.model = ?
@@ -41,7 +41,7 @@ def cluster_faces(
             continue
         items.append({
             "unit_id": row["id"], "source_id": row["source_id"],
-            "embedding": emb_vec, "photo_id": None,
+            "embedding": emb_vec, "photo_id": row["photo_id"],
         })
 
     return _cluster_by_similarity(items, threshold, prefix="person")

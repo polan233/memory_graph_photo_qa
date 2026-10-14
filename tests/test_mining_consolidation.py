@@ -52,18 +52,22 @@ def test_text_objects_cluster_into_object_entities(tmp_path, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM consolidated_entities").fetchone()[0] == 2
 
 
-def test_sync_face_units_feeds_person_clusters(tmp_path):
-    conn = _graph_with_objects(tmp_path / "graph.db", {1: [], 2: [], 3: []})
-    run_db = tmp_path / "run.db"
-    run = sqlite3.connect(str(run_db))
+def _run_db_with_faces(path, faces):
+    run = sqlite3.connect(str(path))
     run.execute("CREATE TABLE faces (id INTEGER PRIMARY KEY, photo_id INTEGER, bbox_json TEXT,"
                 " score REAL, landmarks_json TEXT, embedding_json TEXT)")
-    same, other = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]
-    for face_id, photo_id, emb in [(10, 1, same), (11, 2, same), (12, 3, other)]:
+    for face_id, photo_id, emb in faces:
         run.execute("INSERT INTO faces VALUES (?, ?, '[0,0,1,1]', 0.9, NULL, ?)",
                     (face_id, photo_id, json.dumps(emb)))
     run.commit()
     run.close()
+    return path
+
+
+def test_sync_face_units_feeds_person_clusters(tmp_path):
+    conn = _graph_with_objects(tmp_path / "graph.db", {1: [], 2: [], 3: []})
+    same, other = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]
+    run_db = _run_db_with_faces(tmp_path / "run.db", [(10, 1, same), (11, 2, same), (12, 3, other)])
 
     assert sync_face_units(conn, run_db) == 3
     assert sync_face_units(conn, run_db) == 3
@@ -76,3 +80,19 @@ def test_sync_face_units_feeds_person_clusters(tmp_path):
     seeds = select_seeds(conn, total_photos=3)
     person = [s for s in seeds if s["entity_type"] == "person"]
     assert person and person[0]["photo_count"] == 2 and person[0]["entity_label"] == "人物#1"
+
+
+def test_person_numbering_follows_photo_count(tmp_path):
+    conn = _graph_with_objects(tmp_path / "graph.db", {1: [], 2: [], 3: [], 4: []})
+    a, b = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]
+    run_db = _run_db_with_faces(tmp_path / "run.db", [
+        (10, 1, a), (11, 1, a), (12, 1, a), (13, 2, a),
+        (20, 2, b), (21, 3, b), (22, 4, b),
+    ])
+    sync_face_units(conn, run_db)
+    run_full_consolidation(conn)
+    labels = {
+        r["canonical_label"]: sorted(json.loads(r["source_ids_json"]))
+        for r in conn.execute("SELECT canonical_label, source_ids_json FROM consolidated_entities WHERE entity_type='person'")
+    }
+    assert labels == {"人物#1": ["20", "21", "22"], "人物#2": ["10", "11", "12", "13"]}

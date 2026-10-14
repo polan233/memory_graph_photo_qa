@@ -30,7 +30,10 @@ def run_full_consolidation(
     graph_conn.execute("DELETE FROM consolidated_entities")
 
     # 1. Face clustering
-    face_clusters = sorted(cluster_faces(graph_conn, threshold=face_threshold), key=lambda fc: -len(fc["source_ids"]))
+    face_clusters = sorted(
+        cluster_faces(graph_conn, threshold=face_threshold),
+        key=lambda fc: (-len(fc["photo_ids"]), fc["cluster_id"]),
+    )
     for index, fc in enumerate(face_clusters, start=1):
         graph_conn.execute(
             "INSERT OR REPLACE INTO consolidated_entities (id, entity_type, canonical_label, source_ids_json, extra_json, confidence, created_at) VALUES (?, 'person', ?, ?, ?, ?, ?)",
