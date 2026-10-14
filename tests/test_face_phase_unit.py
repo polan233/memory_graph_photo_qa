@@ -8,7 +8,16 @@ from PIL import Image
 from mgx.photo_io.ingest import ingest_run
 from mgx.photo_io.manifest import create_run, run_dir
 from mgx.pipeline import phases_face_vlm
-from mgx.vlm.extractor import EMPTY_SEMANTICS, PipelineSemantics
+from mgx.vlm.prompts import OCR_PROMPT
+
+RESPONSE = {
+    "caption": "cap", "activity": "act", "fuzzy_time": "t", "fuzzy_location": "loc",
+    "objects": ["杯"], "environment": "户外", "text_blocks": [], "all_text": "",
+}
+
+
+def _vlm_file(tmp_path, run_id):
+    return run_dir(run_id, data_root=tmp_path) / "cache" / "vlm" / "1.json"
 
 
 def _setup_run(tmp_path, monkeypatch):
@@ -26,16 +35,11 @@ def _setup_run(tmp_path, monkeypatch):
 
 def test_run_vlm_semantics_writes_cache(tmp_path, monkeypatch):
     run_id = _setup_run(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        phases_face_vlm,
-        "extract_for_photo",
-        lambda path: PipelineSemantics("cap", "act", "t", "loc", ["杯"]),
-    )
-    out = phases_face_vlm.run_vlm_semantics(run_id, data_root=tmp_path)
+    out = phases_face_vlm.run_vlm_semantics(run_id, data_root=tmp_path, invoke=lambda p, i, m: RESPONSE)
     assert out == {"photo_count": 1, "done": 1, "failed": 0}
-    f = run_dir(run_id, data_root=tmp_path) / "cache" / "vlm" / "1.json"
-    data = json.loads(f.read_text(encoding="utf-8"))
-    assert data["caption"] == "cap" and data["objects"] == ["杯"]
+    data = json.loads(_vlm_file(tmp_path, run_id).read_text(encoding="utf-8"))
+    assert data["photo_id"] == 1
+    assert data["caption"] == "cap" and data["objects"] == ["杯"] and data["environment"] == "户外"
 
 
 def test_run_face_detect_writes_cache_and_table(tmp_path, monkeypatch):
@@ -53,9 +57,25 @@ def test_run_face_detect_writes_cache_and_table(tmp_path, monkeypatch):
     assert rows == [(1, 0.9)]
 
 
-def test_run_vlm_semantics_failure_writes_no_cache(tmp_path, monkeypatch):
+def test_run_vlm_semantics_keeps_successes_and_retries_only_missing(tmp_path, monkeypatch):
     run_id = _setup_run(tmp_path, monkeypatch)
-    monkeypatch.setattr(phases_face_vlm, "extract_for_photo", lambda path: EMPTY_SEMANTICS)
-    out = phases_face_vlm.run_vlm_semantics(run_id, data_root=tmp_path)
+    out = phases_face_vlm.run_vlm_semantics(
+        run_id, data_root=tmp_path, invoke=lambda p, i, m: None if p == OCR_PROMPT else RESPONSE
+    )
     assert out == {"photo_count": 1, "done": 0, "failed": 1}
-    assert not (run_dir(run_id, data_root=tmp_path) / "cache" / "vlm" / "1.json").exists()
+    data = json.loads(_vlm_file(tmp_path, run_id).read_text(encoding="utf-8"))
+    assert data["caption"] == "cap" and "text_blocks" not in data
+
+    calls = []
+    out = phases_face_vlm.run_vlm_semantics(
+        run_id, data_root=tmp_path, invoke=lambda p, i, m: calls.append(p) or RESPONSE
+    )
+    assert calls == [OCR_PROMPT]
+    assert out == {"photo_count": 1, "done": 1, "failed": 0}
+
+
+def test_run_vlm_semantics_all_failed_writes_no_cache(tmp_path, monkeypatch):
+    run_id = _setup_run(tmp_path, monkeypatch)
+    out = phases_face_vlm.run_vlm_semantics(run_id, data_root=tmp_path, invoke=lambda p, i, m: None)
+    assert out == {"photo_count": 1, "done": 0, "failed": 1}
+    assert not _vlm_file(tmp_path, run_id).exists()

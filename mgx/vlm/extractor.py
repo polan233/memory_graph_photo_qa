@@ -1,77 +1,83 @@
-"""Single-call VLM extractor for photo semantics (caption/activity/time/location/objects)."""
+"""Photo info extraction shared by the memory graph and the OmniQuery baseline: four VLM calls."""
 
 from __future__ import annotations
 
 import base64
-import json
-import logging
 import mimetypes
 import os
-import re
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, Callable, Optional
 
-from mgx.vlm.prompts import get_ai_semantics_prompt
-
-logger = logging.getLogger(__name__)
+from mgx.vlm.prompts import ENVIRONMENT_PROMPT, OBJECTS_PROMPT, OCR_PROMPT, SHARED_PROMPT
 
 MAX_OBJECTS = 20
 
+GROUP_FIELDS = {
+    "shared": ("caption", "activity", "fuzzy_time", "fuzzy_location"),
+    "objects": ("objects",),
+    "environment": ("environment",),
+    "ocr": ("text_blocks", "all_text"),
+}
+_GROUP_PROMPTS = {
+    "shared": SHARED_PROMPT,
+    "objects": OBJECTS_PROMPT,
+    "environment": ENVIRONMENT_PROMPT,
+    "ocr": OCR_PROMPT,
+}
 
-class PipelineSemantics(NamedTuple):
-    caption: str
-    activity: str
-    fuzzy_time: str
-    fuzzy_location: str
-    objects: list[str]
-
-
-EMPTY_SEMANTICS = PipelineSemantics("", "", "", "", [])
-
-
-def normalize_objects(raw, limit: int = MAX_OBJECTS) -> list[str]:
-    """Strip, drop blanks, dedupe (order-preserving), cap at `limit`."""
-    if not isinstance(raw, list):
-        return []
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        text = str(item).strip() if item is not None else ""
-        if text and text not in seen:
-            seen.add(text)
-            out.append(text)
-            if len(out) >= limit:
-                break
-    return out
+Invoke = Callable[[str, Path, str], Optional[Any]]
 
 
-def _extract_json(text: str) -> str:
-    stripped = text.strip()
-    match = re.search(r"```(?:json)?\s*(.*?)```", stripped, re.DOTALL | re.IGNORECASE)
-    if match:
-        return match.group(1).strip()
-    idx = stripped.rfind("}")
-    return stripped[: idx + 1] if idx >= 0 else stripped
+def vlm_model() -> str:
+    return os.getenv("MGX_VLM_MODEL", "qwen3.8-max")
+
+
+def ocr_model() -> str:
+    return os.getenv("MGX_OCR_MODEL", "qwen-vl-ocr")
 
 
 def _text(value) -> str:
-    return "" if value is None else str(value).strip()
+    return value.strip() if isinstance(value, str) else ""
 
 
-def parse_semantics(raw: str) -> PipelineSemantics:
-    try:
-        data = json.loads(_extract_json(raw))
-        return PipelineSemantics(
-            caption=_text(data.get("caption")),
-            activity=_text(data.get("activity")),
-            fuzzy_time=_text(data.get("fuzzy_time")),
-            fuzzy_location=_text(data.get("fuzzy_location")),
-            objects=normalize_objects(data.get("objects")),
-        )
-    except (ValueError, AttributeError):
-        logger.warning("VLM semantics JSON parse failed")
-        return EMPTY_SEMANTICS
+def _strings(raw) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(s.strip() for s in raw if isinstance(s, str) and s.strip()))
+
+
+def normalize_objects(raw, limit: int = MAX_OBJECTS) -> list[str]:
+    return _strings(raw)[:limit]
+
+
+def _parse_group(group: str, data: dict) -> dict:
+    if group == "objects":
+        return {"objects": normalize_objects(data.get("objects"))}
+    if group == "ocr":
+        return {"text_blocks": _strings(data.get("text_blocks")), "all_text": _text(data.get("all_text"))}
+    return {field: _text(data.get(field)) for field in GROUP_FIELDS[group]}
+
+
+def _group_done(cached: dict, group: str) -> bool:
+    if not all(field in cached for field in GROUP_FIELDS[group]):
+        return False
+    return group != "objects" or isinstance(cached["objects"], list)
+
+
+def missing_groups(cached: dict) -> list[str]:
+    return [group for group in GROUP_FIELDS if not _group_done(cached, group)]
+
+
+def extract_missing(image_path: Path, cached: dict, *, invoke: Invoke) -> dict:
+    """Run only the calls whose fields are absent; a failed call leaves its fields absent."""
+    out = dict(cached)
+    for group in missing_groups(cached):
+        model = ocr_model() if group == "ocr" else vlm_model()
+        data = invoke(_GROUP_PROMPTS[group], image_path, model)
+        if isinstance(data, dict):
+            out.update(_parse_group(group, data))
+    return out
 
 
 def _data_url(path: Path) -> str:
@@ -79,34 +85,14 @@ def _data_url(path: Path) -> str:
     return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
 
 
-@lru_cache(maxsize=1)
-def _client():
-    from openai import OpenAI
+@lru_cache(maxsize=None)
+def _engine(model: str):
+    from mgx.llm import QwenEngine
 
-    return OpenAI(
-        api_key=os.getenv("DASHSCOPE_API_KEY"),
-        base_url=os.getenv(
-            "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
-        ),
-    )
+    return QwenEngine(model_name=model)
 
 
-def extract_for_photo(path: Path | str, *, locale: str = "zh") -> PipelineSemantics:
-    """Call the VLM on a local image; returns EMPTY_SEMANTICS on client/API/parse failure."""
-    try:
-        resp = _client().chat.completions.create(
-            model=os.getenv("MGX_VLM_MODEL", "qwen3.7-plus"),
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": get_ai_semantics_prompt(locale)},
-                    {"type": "image_url", "image_url": {"url": _data_url(Path(path))}},
-                ],
-            }],
-            temperature=0.3,
-            max_tokens=768,
-        )
-    except Exception:
-        logger.warning("VLM call failed for %s", path, exc_info=True)
-        return EMPTY_SEMANTICS
-    return parse_semantics(resp.choices[0].message.content or "")
+def default_invoke(prompt: str, image_path: Path, model: str) -> Optional[Any]:
+    from mgx.llm import invoke_json_with_backoff
+
+    return invoke_json_with_backoff(_engine(model), prompt, image=_data_url(Path(image_path)))

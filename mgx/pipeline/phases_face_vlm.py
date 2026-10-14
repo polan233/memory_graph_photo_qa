@@ -9,7 +9,8 @@ from mgx.config import CACHE_ROOT_PATH, DATA_ROOT
 from mgx.media.face import detect_faces
 from mgx.photo_io.db import connect_run_db, insert_faces
 from mgx.photo_io.manifest import run_dir
-from mgx.vlm.extractor import EMPTY_SEMANTICS, extract_for_photo
+from mgx.vlm.cache import load_vlm, save_vlm, vlm_cache_dir
+from mgx.vlm.extractor import Invoke, default_invoke, extract_missing, missing_groups
 
 
 def _cache_dir(run_id: str, sub: str, data_root: Path) -> Path:
@@ -49,19 +50,18 @@ def run_face_detect(run_id: str, *, data_root: Path | None = None) -> dict:
     return {"photo_count": len(rows), "face_count": face_count}
 
 
-def run_vlm_semantics(run_id: str, *, data_root: Path | None = None) -> dict:
+def run_vlm_semantics(run_id: str, *, data_root: Path | None = None, invoke: Invoke = default_invoke) -> dict:
     root = (data_root or DATA_ROOT).expanduser().resolve()
-    out_dir = _cache_dir(run_id, "vlm", root)
+    out_dir = vlm_cache_dir(run_id, root)
     conn, rows = _photos(run_id, root)
     conn.close()
     done = 0
     for row in rows:
-        sem = extract_for_photo(_image_path(row))
-        if sem == EMPTY_SEMANTICS:  # failed/empty: no cache file, so a rerun retries
-            continue
-        done += 1
-        (out_dir / f"{row['id']}.json").write_text(
-            json.dumps({"photo_id": row["id"], **sem._asdict()}, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        cached = load_vlm(out_dir, row["id"])
+        if missing_groups(cached):
+            merged = extract_missing(_image_path(row), cached, invoke=invoke)
+            if merged != cached:
+                save_vlm(out_dir, row["id"], merged)
+            cached = merged
+        done += not missing_groups(cached)
     return {"photo_count": len(rows), "done": done, "failed": len(rows) - done}
