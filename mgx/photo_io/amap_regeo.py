@@ -11,11 +11,6 @@ import requests
 
 AMAP_REGEO_URL = "https://restapi.amap.com/v3/geocode/regeo"
 RATE_LIMIT_INFOCODES = frozenset({"10004", "10014", "10019", "10020", "10021"})
-ADMIN_KEYS = (
-    "formatted_address", "country", "province", "city", "citycode", "district", "adcode",
-    "township", "towncode", "street", "street_number", "neighborhood", "building",
-    "business_area", "poi_name", "aoi_name", "aoi_id",
-)
 
 
 def _first_str(value: Any) -> str:

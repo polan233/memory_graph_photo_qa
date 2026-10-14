@@ -5,6 +5,7 @@ import sqlite3
 from PIL import Image
 
 from mgx.graph.repository import build_graph_for_run
+from mgx.photo_io.admin_schema import canonical_admin
 from mgx.photo_io.db import connect_run_db, insert_faces
 from mgx.photo_io.ingest import ingest_run
 from mgx.photo_io.manifest import create_run, run_dir
@@ -60,6 +61,32 @@ def test_build_graph_for_run_creates_object_edge_without_sam(tmp_path, monkeypat
     assert all("embedding" not in f for p in payloads for f in p["people"]["faces"])
     unit_types = {r[0] for r in graph.execute("SELECT DISTINCT unit_type FROM context_text_units")}
     assert {"object", "ai_semantic"} <= unit_types
+
+
+def _set_admin(run_id, tmp_path, admins):
+    conn = connect_run_db(run_dir(run_id, data_root=tmp_path) / "run.db")
+    for photo_id, admin in admins.items():
+        conn.execute(
+            "UPDATE photos SET address_full = ?, address_admin_json = ? WHERE id = ?",
+            (admin.get("formatted_address", ""), json.dumps(admin, ensure_ascii=False), photo_id),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _payloads(db_path):
+    graph = sqlite3.connect(db_path)
+    return [json.loads(r[0]) for r in graph.execute("SELECT payload_json FROM nodes ORDER BY photo_id")]
+
+
+def test_legacy_admin_canonicalized_on_read(tmp_path, monkeypatch):
+    run_id = _setup_run(tmp_path, monkeypatch)
+    _set_admin(run_id, tmp_path, {1: {"province": "上海市", "city": "上海市", "extra": "x"}})
+    out = build_graph_for_run(run_id, data_root=tmp_path)
+    admin, empty = (p["location"]["admin"] for p in _payloads(out["db_path"]))
+    assert admin == canonical_admin({"province": "上海市", "city": "上海市"}, "amap")
+    assert admin["country"] == "中国" and "extra" not in admin
+    assert empty == {}
 
 
 def test_build_graph_for_run_without_vlm_cache_has_no_object_edges(tmp_path, monkeypatch):

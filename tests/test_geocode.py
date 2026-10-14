@@ -5,7 +5,8 @@ import pytest
 from exifread.heic import NoParser
 
 from mgx.photo_io import geocode
-from mgx.photo_io.amap_regeo import ADMIN_KEYS, parse_regeocode_response
+from mgx.photo_io.admin_schema import ADMIN_KEYS
+from mgx.photo_io.amap_regeo import parse_regeocode_response
 from mgx.photo_io.exif_meta import extract_photo_metadata
 from mgx.photo_io.geocode import reverse_geocode_wgs84
 

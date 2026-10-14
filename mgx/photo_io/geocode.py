@@ -1,4 +1,4 @@
-"""Reverse geocoding chain for WGS84 EXIF GPS: Amap -> offline reverse_geocode."""
+"""Reverse geocoding chain for WGS84 EXIF GPS: Amap -> offline reverse_geocode, one admin schema."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from typing import Callable
 
 import reverse_geocode as rg
 
-from mgx.photo_io.amap_regeo import ADMIN_KEYS, regeo_from_wgs84
+from mgx.photo_io.admin_schema import canonical_admin
+from mgx.photo_io.amap_regeo import regeo_from_wgs84
 
 # rg.search lazily builds a process-wide KD-tree behind an unlocked singleton.
 _OFFLINE_LOCK = threading.Lock()
@@ -21,15 +22,13 @@ def offline_regeo(lat: float, lon: float) -> dict | None:
         return None
     hit = results[0]
     city, state, county, country = (hit.get(k) or "" for k in ("city", "state", "county", "country"))
-    admin = dict.fromkeys(ADMIN_KEYS, "")
-    admin.update({
+    return {
         "formatted_address": ", ".join(p for p in (county, state, city, country) if p),
         "country": country,
         "province": state,
         "city": county or city,
         "district": city if county else "",
-    })
-    return admin
+    }
 
 
 def reverse_geocode_wgs84(
@@ -41,5 +40,5 @@ def reverse_geocode_wgs84(
     ):
         admin = lookup()
         if admin:
-            return {**admin, "source": source}
+            return canonical_admin(admin, source)
     return None

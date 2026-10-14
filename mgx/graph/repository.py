@@ -11,6 +11,7 @@ from mgx.graph.common import compose_ai_event, parse_ymd
 from mgx.graph.context_units import refresh_context_text_units_for_nodes
 from mgx.graph.edge_builders import build_edges, edge_count, table_edge_count
 from mgx.graph.schema import EDGE_TABLES, ExplorerNode, connect_graph_db
+from mgx.photo_io.admin_schema import canonical_admin
 from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import run_dir
 from mgx.vlm.cache import load_vlm, vlm_cache_dir
@@ -68,7 +69,7 @@ def build_graph_for_run(run_id: str, *, data_root: Path | None = None) -> Dict[s
             try:
                 parsed = json.loads(raw_admin)
                 if isinstance(parsed, dict):
-                    admin = parsed
+                    admin = canonical_admin(parsed, parsed.get("source") or "amap")
             except (TypeError, json.JSONDecodeError):
                 admin = {}
         location = {
