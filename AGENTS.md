@@ -91,9 +91,9 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 
 只要有照片的 `cache/vlm/` 缺字段，baseline 直接报错并列出照片 id。
 
-照片信息提取是四次 VLM 调用：共享四字段（`caption`、`activity`、`fuzzy_time`、`fuzzy_location`）、`objects`、`environment` 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。Prompt 固定中文。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
+照片信息提取是四次 VLM 调用：共享四字段（`caption`、`activity`、`fuzzy_time`、`fuzzy_location`）、`objects`、`environment` 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。前三次的 prompt 固定中文；OCR 用百炼内置「通用文字识别」的英文 prompt，回复是纯文本，按行拆成 `text_blocks`。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
 
-2026-10-14 在本账号上探测过：`qwen3.8-max` 可用，支持图片输入。`qwen-vl-ocr` 能调用，但在 2 张本地图上 JSON 和纯文本两种 OCR 输出都不完整或退化，同两张图 `qwen3.8-max` 能认出文字。`MGX_OCR_MODEL` 默认是否改成 `qwen3.8-max` 等用户决定，代码默认没改。
+2026-10-14 在本账号上探测过：`qwen3.8-max` 可用，支持图片输入。`qwen-vl-ocr` 用自定义 JSON prompt 时输出退化，换成内置文字识别 prompt 后 3 张测试图都识别完整，所以默认仍是 `qwen-vl-ocr`。
 
 ## 数据约定
 
