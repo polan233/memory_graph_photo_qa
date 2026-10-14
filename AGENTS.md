@@ -35,7 +35,7 @@
 | 视觉/文本 | DashScope。VLM 默认 `qwen3.8-max`，OCR 默认 `qwen-vl-ocr` |
 | 人脸 | InsightFace |
 | Pattern agent | claude-agent-sdk → DeepSeek，需要本机 `claude` CLI |
-| 逆地理 | 高德（`AMAP_WEB_KEY`，WGS84 转 GCJ-02）→ 百度（可选 `BAIDU_AK`）→ 离线 `reverse_geocode` |
+| 逆地理 | 高德（`AMAP_WEB_KEY`，WGS84 转 GCJ-02）→ 离线 `reverse_geocode` |
 
 ## 仓库结构
 

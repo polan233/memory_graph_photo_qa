@@ -190,7 +190,7 @@ Agent prompt 里与人工输入有关的说法一并改掉，包括 Evolving 的
 
 EXIF、高德、人脸、照片向量、地点边层级、`TOPIC_TEXT_MODEL`、baseline 知识挖掘算法、检索逻辑。
 
-注：逆地理后来另行加了回退链（高德 → 百度 → 离线 `reverse_geocode`），不属于本次改动，见 wiki `systems/photo-ingest.md`。
+注：逆地理后来另行加了回退链（高德 → 离线 `reverse_geocode`），不属于本次改动，见 wiki `systems/photo-ingest.md`。
 
 ## 验收
 

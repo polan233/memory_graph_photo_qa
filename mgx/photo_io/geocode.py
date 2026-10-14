@@ -1,4 +1,4 @@
-"""Reverse geocoding chain for WGS84 EXIF GPS: Amap -> Baidu -> offline reverse_geocode."""
+"""Reverse geocoding chain for WGS84 EXIF GPS: Amap -> offline reverse_geocode."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from typing import Callable
 import reverse_geocode as rg
 
 from mgx.photo_io.amap_regeo import ADMIN_KEYS, regeo_from_wgs84
-from mgx.photo_io.baidu_regeo import regeo_baidu
 
 # rg.search lazily builds a process-wide KD-tree behind an unlocked singleton.
 _OFFLINE_LOCK = threading.Lock()
@@ -38,7 +37,6 @@ def reverse_geocode_wgs84(
 ) -> dict | None:
     for source, lookup in (
         ("amap", lambda: regeo_from_wgs84(lat, lon, sleep=sleep)),
-        ("baidu", lambda: regeo_baidu(lat, lon, sleep=sleep)),
         ("reverse_geocode", lambda: offline_regeo(lat, lon)),
     ):
         admin = lookup()
