@@ -41,7 +41,7 @@ run.db + cache/faces + cache/vlm
 `build_address_edge`（`edge_builders.py`）：
 
 - 两个节点都有可用的行政区（province 非空）时，用 `mgx/graph/address_similarity.py` 的 `admin_similarity` 按层级算权重，从生产仓 `memory_agent/utils/address_admin_similarity.py` 迁来。从粗到细逐级比较，取最细的一致层级：country 0.25、province 0.5、city 0.70、district 0.85、township 0.90、street 0.95、place 1.0。district 先比 `adcode` 再比名字，township 先比 `towncode` 再比名字，place 取 building > aoi_name > poi_name。比较前去空白、转小写。先比 country，国家不同直接 0.0（`match_level='country'`，`mismatch`）；同国不同省得 country 0.25（`match_level='country'`，不算 mismatch）。mismatch 照常走 `edge_min_weight("address_edge")`，默认 0 所以也会落边。每级权重可用 `EXPLORER_ADMIN_WEIGHT_<LEVEL>` 覆盖
-- `props_json`：`match_level`、`matched_field`（如 `adcode`、`district`、`building/aoi/poi`）、`city`、`district`、`adcode`（取左节点、为空再取右节点的规整值），`sources` 为两端 `source` 去重排序
+- `props_json`：`match_level`、`matched_field`（如 `adcode`、`district`、`building/aoi/poi`）、`mismatch`（只在国家不同的 0.0 边上出现，用来和 country 级 0.25 区分）、`city`、`district`、`adcode`（取左节点、为空再取右节点的规整值），`sources` 为两端 `source` 去重排序
 - 任一端没有行政区时，退回原来的 `location.full` 文本向量相似度，无 props
 
 高德和离线来源走同一套比较，没有按来源分支。离线地名入库时已译成简体中文（见 `photo-ingest.md`），东京特别区对齐到 city=东京都、district=区，同一次东京行程不同区的两张照片在 city 级相交（0.70）。离线翻译失败时保留罗马字，和高德中文名比不上，会被当成不同国家。
