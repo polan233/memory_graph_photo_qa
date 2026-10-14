@@ -172,27 +172,17 @@ def _time_from_exifread(tags: dict) -> str | None:
 
 
 def _address_from_gps(lat: float, lon: float) -> dict[str, str]:
-    import reverse_geocode
+    import json
 
-    hits = reverse_geocode.search([(lat, lon)])
-    if not hits:
-        return {}
-    hit = hits[0]
-    parts = [hit.get("city"), hit.get("state"), hit.get("country")]
-    address_full = ", ".join(p for p in parts if p)
-    out = {"address_full": address_full, "address_nearest_poi": address_full}
-    # Keep structured bits for graph payload consumers
-    admin = {
-        "country": hit.get("country") or "",
-        "province": hit.get("state") or "",
-        "city": hit.get("city") or "",
-    }
-    if any(admin.values()):
-        import json
+    from mgx.photo_io.amap_regeo import admin_to_address_dict, regeo_from_wgs84
 
-        out["address_admin_json"] = json.dumps(admin, ensure_ascii=False)
-    out["gps_lat"] = str(lat)
-    out["gps_lon"] = str(lon)
+    out: dict[str, str] = {"gps_lat": str(lat), "gps_lon": str(lon)}
+    admin = regeo_from_wgs84(lat, lon)
+    if not admin:
+        logger.warning("amap regeo empty for %.6f,%.6f", lat, lon)
+        return out
+    out.update(admin_to_address_dict(admin))
+    out["address_admin_json"] = json.dumps(admin, ensure_ascii=False)
     return out
 
 

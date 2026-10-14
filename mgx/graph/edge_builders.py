@@ -99,7 +99,7 @@ def build_address_edge(
     right: ExplorerNode,
     text_cache: Dict[str, List[float]],
 ) -> None:
-    """Text similarity of `location.full` (run.db has no Amap admin hierarchy)."""
+    """Text similarity of `location.full` (Amap formatted address)."""
     l_full = str((left.payload.get("location") or {}).get("full") or "")
     r_full = str((right.payload.get("location") or {}).get("full") or "")
     if normalize_text(l_full) and normalize_text(r_full):
