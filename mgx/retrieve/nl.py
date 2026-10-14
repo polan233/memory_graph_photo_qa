@@ -71,22 +71,35 @@ def _embed_domain(
     return out
 
 
+_ROMAN_ADMIN_SUFFIXES = (" shi", "-shi", "-ku", " ku")
+_ADMIN_SUFFIXES = ("特别行政区", "自治区", "自治州", "自治县", "街道", "省", "市", "区", "县", "都", "府", "道", "州", "镇", "乡")
+
+
+def _strip_suffix(text: str, suffixes) -> str | None:
+    return next((text[: -len(s)] for s in suffixes if text.endswith(s) and len(text) - len(s) >= 2), None)
+
+
 def _place_key(text: str) -> str:
-    return "".join(str(text or "").lower().split())
+    """Lowercased, whitespace-free name without one trailing admin suffix (kept when the rest is under 2 chars)."""
+    text = str(text or "").strip().lower()
+    roman = _strip_suffix(text, _ROMAN_ADMIN_SUFFIXES)
+    if roman is not None:
+        return "".join(roman.split())
+    text = "".join(text.split())
+    return _strip_suffix(text, _ADMIN_SUFFIXES) or text
 
 
-def _place_contains(a: str, b: str) -> bool:
-    short, long = sorted((a, b), key=len)
-    return len(short) >= 2 and short in long
+def _place_match(query: str, unit: str) -> bool:
+    a, b = _place_key(query), _place_key(unit)
+    return len(a) >= 2 and a == b
 
 
 def _addr_hits(graph_conn, address: str) -> dict[int, float]:
-    """Max over every location tag and address unit; an address unit containing (or contained by) the query scores 1.0."""
+    """Max over every location tag and address unit; an address unit naming the same place as the query scores 1.0."""
     text = (address or "").strip()
     if not text:
         return {}
     vec = embed_texts([text])[0]
-    query = _place_key(text)
     out: dict[int, float] = {}
     for unit_types, alias_kinds in ((["alias"], ["location"]), (["address"], None)):
         for r in search_context_text_units_by_embedding(
@@ -95,7 +108,7 @@ def _addr_hits(graph_conn, address: str) -> dict[int, float]:
             if r["photo_id"] is None:
                 continue
             score = r["score"]
-            if r["unit_type"] == "address" and _place_contains(query, _place_key(r["text"])):
+            if r["unit_type"] == "address" and _place_match(text, r["text"]):
                 score = max(score, 1.0)
             pid = int(r["photo_id"])
             out[pid] = max(out.get(pid, 0.0), score)

@@ -319,6 +319,27 @@ def test_addr_lexical_containment_beats_embedding(tmp_path, monkeypatch):
     assert 0.9 < hits[2] < hits[1]
 
 
+@pytest.mark.parametrize("query, unit, hit", [
+    ("东京", "东京都", True),
+    ("京都", "京都府", True),
+    ("京都", "京都市", True),
+    ("京都", "东京都", False),
+    ("上海市", "上海市", True),
+    ("上海", " 上海 市 ", True),
+    ("日本京都", "日本", False),
+    ("日本", "日本京都府京都市岚山", False),
+    ("kyoto", "Kyoto Shi", True),
+    ("Kyoto", "kyoto-shi", True),
+    ("bunkyo", "Bunkyo-ku", True),
+    ("kyoto", "Kyōto Shi", False),
+    ("京", "京都", False),
+])
+def test_place_names_match_exactly_after_admin_suffix(query, unit, hit):
+    from mgx.retrieve.nl import _place_match
+
+    assert _place_match(query, unit) is hit
+
+
 def test_addr_single_char_query_gets_no_lexical_boost(tmp_path, monkeypatch):
     hits = _addr_hits_for(tmp_path, monkeypatch, (TOKYO, KYOTO), lambda t: [1.0, 0.0] if t == "京" else [0.0, 1.0], "京")
     assert hits == {1: pytest.approx(0.0), 2: pytest.approx(0.0)}
