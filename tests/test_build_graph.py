@@ -89,6 +89,22 @@ def test_legacy_admin_canonicalized_on_read(tmp_path, monkeypatch):
     assert empty == {}
 
 
+def test_offline_admins_get_district_address_edge(tmp_path, monkeypatch):
+    run_id = _setup_run(tmp_path, monkeypatch)
+    kyoto = canonical_admin(
+        {"formatted_address": "Kyōto Shi, Kyoto, Arashiyama, Japan", "country": "Japan",
+         "province": "Kyoto", "city": "Kyōto Shi", "district": "Arashiyama"},
+        "reverse_geocode",
+    )
+    _set_admin(run_id, tmp_path, {1: kyoto, 2: kyoto})
+    out = build_graph_for_run(run_id, data_root=tmp_path)
+    assert out["address_edge_count"] == 1
+    weight, props = sqlite3.connect(out["db_path"]).execute("SELECT weight, props_json FROM address_edge").fetchone()
+    props = json.loads(props)
+    assert weight == 0.85 and props["match_level"] == "district" and props["sources"] == ["reverse_geocode"]
+    assert all(p["location"]["admin"] == kyoto for p in _payloads(out["db_path"]))
+
+
 def test_build_graph_for_run_without_vlm_cache_has_no_object_edges(tmp_path, monkeypatch):
     run_id = _setup_run(tmp_path, monkeypatch)
     out = build_graph_for_run(run_id, data_root=tmp_path)

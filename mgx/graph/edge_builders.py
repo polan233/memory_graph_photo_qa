@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from mgx.graph.address_similarity import admin_similarity
 from mgx.graph.common import (
     best_text_match,
     cosine_similarity,
@@ -99,11 +100,18 @@ def build_address_edge(
     right: ExplorerNode,
     text_cache: Dict[str, List[float]],
 ) -> None:
-    """Text similarity of `location.full` (Amap formatted address)."""
-    l_full = str((left.payload.get("location") or {}).get("full") or "")
-    r_full = str((right.payload.get("location") or {}).get("full") or "")
-    if normalize_text(l_full) and normalize_text(r_full):
-        insert_edge(conn, "address_edge", left.node_id, right.node_id, text_similarity(l_full, r_full, text_cache))
+    """Admin hierarchy similarity when both nodes have an admin, else text similarity of `location.full`."""
+    l_loc, r_loc = left.payload.get("location") or {}, right.payload.get("location") or {}
+    l_admin, r_admin = l_loc.get("admin") or {}, r_loc.get("admin") or {}
+    result = admin_similarity(l_admin, r_admin)
+    if result is None:
+        l_full, r_full = str(l_loc.get("full") or ""), str(r_loc.get("full") or "")
+        if normalize_text(l_full) and normalize_text(r_full):
+            insert_edge(conn, "address_edge", left.node_id, right.node_id, text_similarity(l_full, r_full, text_cache))
+        return
+    props = {k: result[k] for k in ("match_level", "matched_field", "city", "district", "adcode") if k in result}
+    props["sources"] = sorted({a["source"] for a in (l_admin, r_admin) if a.get("source")})
+    insert_edge(conn, "address_edge", left.node_id, right.node_id, result["admin_sim"], props)
 
 
 def build_person_edges(conn: sqlite3.Connection, left: ExplorerNode, right: ExplorerNode) -> None:
