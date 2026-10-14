@@ -174,12 +174,13 @@ def _time_from_exifread(tags: dict) -> str | None:
 def _address_from_gps(lat: float, lon: float) -> dict[str, str]:
     import json
 
-    from mgx.photo_io.amap_regeo import admin_to_address_dict, regeo_from_wgs84
+    from mgx.photo_io.amap_regeo import admin_to_address_dict
+    from mgx.photo_io.geocode import reverse_geocode_wgs84
 
     out: dict[str, str] = {"gps_lat": str(lat), "gps_lon": str(lon)}
-    admin = regeo_from_wgs84(lat, lon)
+    admin = reverse_geocode_wgs84(lat, lon)
     if not admin:
-        logger.warning("amap regeo empty for %.6f,%.6f", lat, lon)
+        logger.warning("reverse geocode empty from all sources for %.6f,%.6f", lat, lon)
         return out
     out.update(admin_to_address_dict(admin))
     out["address_admin_json"] = json.dumps(admin, ensure_ascii=False)
