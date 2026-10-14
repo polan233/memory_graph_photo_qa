@@ -1,7 +1,7 @@
 """Evolving Pattern Mining Agent — MCP 工具实现。
 
 4 个工具：
-- list_time_segments (列出所有自然时间段及重叠关系)
+- list_time_segments (列出按 EXIF 间隔自动切出的时段)
 - segment_profile (时间段内维度分布 + 全局 baseline)
 - compare_segments (两时间段维度分布对比)
 - output_evolving_pattern (持久化演化规律)
@@ -15,6 +15,11 @@ from datetime import datetime, timezone
 
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
+from mgx.mining.labels import photo_persons, photo_tags
+from mgx.mining.segments import MIN_SEGMENT_PHOTOS, auto_segments
+
+_TAG_DIMS = {"location_alias": "location", "ai_event": "event", "fuzzy_time": "time"}
+
 WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
 TOOL_NAMES = ["list_time_segments", "segment_profile", "compare_segments", "output_evolving_pattern", "suggest_exploration_plan"]
@@ -24,62 +29,33 @@ TOOL_NAMES = ["list_time_segments", "segment_profile", "compare_segments", "outp
 # 1. list_time_segments
 # ═══════════════════════════════════════════════════════════════════════════
 
-def list_time_segments(conn, args):
-    alias_rows = conn.execute(
-        "SELECT text, COUNT(DISTINCT photo_id) AS cnt FROM context_text_units "
-        "WHERE unit_type='alias' AND alias_kind='time' GROUP BY text ORDER BY cnt DESC"
-    ).fetchall()
-    if not alias_rows:
-        return {"segments": [], "global_photo_count": 0, "global_exif_range": None}
-
-    alias_photo_ids: dict[str, set[int]] = {}
-    for r in alias_rows:
-        pid_rows = conn.execute(
-            "SELECT DISTINCT photo_id FROM context_text_units "
-            "WHERE unit_type='alias' AND alias_kind='time' AND text=?",
-            (r["text"],),
-        ).fetchall()
-        alias_photo_ids[r["text"]] = {int(row["photo_id"]) for row in pid_rows if row["photo_id"] is not None}
-
-    all_photo_ids = set()
-    for pids in alias_photo_ids.values():
-        all_photo_ids |= pids
-
-    global_range = _compute_exif_range(conn, all_photo_ids)
-
-    segments = []
-    alias_names = list(alias_photo_ids.keys())
-    for alias in alias_names:
-        pids = alias_photo_ids[alias]
-        exif_range = _compute_exif_range(conn, pids)
-        dates = _collect_unique_dates(conn, pids)
-        segments.append({
-            "alias": alias,
-            "photo_count": len(pids),
-            "exif_range": exif_range,
-            "unique_dates": len(dates),
-            "overlap_flag": "pending",
-        })
-
-    for i, alias_a in enumerate(alias_names):
-        for j, alias_b in enumerate(alias_names):
-            if i == j:
-                continue
-            pids_a = alias_photo_ids[alias_a]
-            pids_b = alias_photo_ids[alias_b]
-            if pids_a.issubset(pids_b) and pids_a != pids_b:
-                segments[i]["overlap_flag"] = "contained_by"
-            elif pids_b.issubset(pids_a) and pids_a != pids_b:
-                segments[i]["overlap_flag"] = "contains"
-
-    for seg in segments:
-        if seg["overlap_flag"] == "pending":
-            seg["overlap_flag"] = "standalone"
-
+def _segment_photo_ids(conn) -> dict[str, set[int]]:
     return {
-        "segments": segments,
+        s["name"]: s["photo_ids"]
+        for s in auto_segments(conn)["segments"]
+        if len(s["photo_ids"]) >= MIN_SEGMENT_PHOTOS
+    }
+
+
+def list_time_segments(conn, args):
+    data = auto_segments(conn)
+    segments = [s for s in data["segments"] if len(s["photo_ids"]) >= MIN_SEGMENT_PHOTOS]
+    all_photo_ids = set().union(*(s["photo_ids"] for s in segments))
+    return {
+        "mode": data["mode"],
+        "segments": [
+            {
+                "alias": s["name"],
+                "photo_count": len(s["photo_ids"]),
+                "exif_range": _compute_exif_range(conn, s["photo_ids"]),
+                "unique_dates": len(_collect_unique_dates(conn, s["photo_ids"])),
+                "cities": s["cities"],
+                "overlap_flag": "standalone",
+            }
+            for s in segments
+        ],
         "global_photo_count": len(all_photo_ids),
-        "global_exif_range": global_range,
+        "global_exif_range": _compute_exif_range(conn, all_photo_ids),
     }
 
 
@@ -129,14 +105,10 @@ def _resolve_photo_ids(spec: str, conn) -> set[int]:
         return set()
     spec = spec.strip()
 
-    # 1. Time alias (from context_text_units)
-    alias_rows = conn.execute(
-        "SELECT DISTINCT photo_id FROM context_text_units "
-        "WHERE unit_type='alias' AND alias_kind='time' AND text=?",
-        (spec,),
-    ).fetchall()
-    if alias_rows:
-        return {int(row["photo_id"]) for row in alias_rows if row["photo_id"] is not None}
+    # 1. Automatic segment name (from list_time_segments)
+    segment_ids = _segment_photo_ids(conn).get(spec)
+    if segment_ids:
+        return set(segment_ids)
 
     # 2. Pure year "2025"
     if spec.isdigit() and len(spec) == 4:
@@ -266,68 +238,41 @@ def segment_profile(conn, args):
 # 4. _compute_distribution — per-dimension distribution
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _dimension_lookup(conn, dimension: str) -> dict[int, list[str]] | None:
+    if dimension in _TAG_DIMS:
+        return photo_tags(conn, _TAG_DIMS[dimension])
+    if dimension == "person":
+        return photo_persons(conn)
+    return None
+
+
+def _row_values(row, dimension: str, lookup) -> list[str]:
+    if lookup is not None:
+        return lookup.get(int(row["photo_id"]), [])
+    return _extract_dim_values(json.loads(row["payload_json"]), dimension)
+
+
 def _compute_distribution(photo_ids, dimension: str, conn):
     if photo_ids is None:
-        rows = conn.execute(
-            "SELECT photo_id, payload_json FROM nodes WHERE type='memory'"
-        ).fetchall()
+        rows = conn.execute("SELECT photo_id, payload_json FROM nodes WHERE type='memory'").fetchall()
     else:
         if not photo_ids:
-            return _empty_result(dimension)
+            return []
         placeholders = ",".join(["?"] * len(photo_ids))
         rows = conn.execute(
             f"SELECT photo_id, payload_json FROM nodes WHERE type='memory' AND photo_id IN ({placeholders})",
             list(photo_ids),
         ).fetchall()
-
-    if not rows:
-        return _empty_result(dimension)
-
-    if dimension == "narration":
-        return _compute_narration(rows)
-
-    counter: Counter = Counter()
-    for r in rows:
-        payload = json.loads(r["payload_json"])
-        values = _extract_dim_values(payload, dimension)
-        for v in values:
-            if v:
-                counter[v] += 1
-
+    lookup = _dimension_lookup(conn, dimension)
+    counter = Counter(v for r in rows for v in _row_values(r, dimension, lookup) if v)
     total = sum(counter.values()) or 1
-    top_items = counter.most_common(20)
     return [
         {"value": val, "count": cnt, "pct": f"{round(cnt / total * 100, 1):.1f}%"}
-        for val, cnt in top_items
+        for val, cnt in counter.most_common(20)
     ]
 
 
-def _empty_result(dimension: str):
-    if dimension == "narration":
-        return {"narrations": [], "total": 0}
-    return []
-
-
-def _compute_narration(rows) -> dict:
-    narrations = []
-    for r in rows:
-        payload = json.loads(r["payload_json"])
-        events = payload.get("events") or {}
-        text = events.get("this_photo_memory", "")
-        if text and str(text).strip():
-            narrations.append({
-                "photo_id": r["photo_id"],
-                "text": str(text).strip(),
-            })
-    return {"narrations": narrations, "total": len(narrations)}
-
-
 def _extract_dim_values(payload: dict, dimension: str) -> list[str]:
-    if dimension == "location_alias":
-        loc = payload.get("location") or {}
-        aliases = loc.get("aliases") or []
-        return [a.get("label", "") for a in aliases if isinstance(a, dict) and a.get("label")]
-
     if dimension in ("location_city", "location_province", "location_district"):
         loc = payload.get("location") or {}
         admin = loc.get("admin") or {}
@@ -335,20 +280,11 @@ def _extract_dim_values(payload: dict, dimension: str) -> list[str]:
         val = admin.get(key, "")
         return [val] if val and str(val).strip() else []
 
-    if dimension == "person":
-        people = payload.get("people") or {}
-        aliases = people.get("aliases") or []
-        return [a.get("text", "") for a in aliases if isinstance(a, dict) and a.get("text")]
-
     if dimension == "ai_location":
         raw = payload.get("ai_location", "")
         if not raw or not str(raw).strip():
             return []
         return [s.strip() for s in str(raw).split(",") if s.strip()]
-
-    if dimension == "ai_event":
-        val = payload.get("ai_event", "")
-        return [str(val).strip()] if val and str(val).strip() else []
 
     t = payload.get("time") or {}
     if dimension == "time_year":
@@ -420,14 +356,8 @@ def _extract_counts(photo_ids: set[int], dimension: str, conn) -> Counter:
         f"SELECT photo_id, payload_json FROM nodes WHERE type='memory' AND photo_id IN ({placeholders})",
         list(photo_ids),
     ).fetchall()
-    counter: Counter = Counter()
-    for r in rows:
-        payload = json.loads(r["payload_json"])
-        values = _extract_dim_values(payload, dimension)
-        for v in values:
-            if v:
-                counter[v] += 1
-    return counter
+    lookup = _dimension_lookup(conn, dimension)
+    return Counter(v for r in rows for v in _row_values(r, dimension, lookup) if v)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -751,45 +681,16 @@ def suggest_exploration_plan(conn, args):
 
     帮助 agent 系统性地覆盖所有重要对比，避免遗漏。
     """
-    # 1. 获取所有 time alias 及其 photo_id 集合
-    alias_rows = conn.execute(
-        "SELECT text, COUNT(DISTINCT photo_id) AS cnt FROM context_text_units "
-        "WHERE unit_type='alias' AND alias_kind='time' GROUP BY text ORDER BY cnt DESC"
-    ).fetchall()
-
-    segments = []
-    for row in alias_rows:
-        text = row[0]
-        photo_ids_rows = conn.execute(
-            "SELECT DISTINCT photo_id FROM context_text_units "
-            "WHERE unit_type='alias' AND alias_kind='time' AND text=?",
-            (text,),
-        ).fetchall()
-        photo_ids = set(r[0] for r in photo_ids_rows)
-
-        # get EXIF date range for this segment
-        if photo_ids:
-            placeholders = ",".join("?" * len(photo_ids))
-            dates = conn.execute(
-                f"SELECT payload_json FROM nodes WHERE type='memory' AND photo_id IN ({placeholders})",
-                tuple(photo_ids),
-            ).fetchall()
-            exif_dates = []
-            for d in dates:
-                pj = json.loads(d[0]) if d[0] else {}
-                abs_time = (pj.get("time") or {}).get("absolute")
-                if abs_time:
-                    try:
-                        exif_dates.append(abs_time[:10])
-                    except (ValueError, TypeError):
-                        pass
-
-            segments.append({
-                "alias": text,
-                "photo_count": len(photo_ids),
-                "exif_dates": sorted(set(exif_dates)) if exif_dates else [],
-                "photo_ids": photo_ids,
-            })
+    # 1. Automatic segments and their EXIF dates
+    segments = [
+        {
+            "alias": name,
+            "photo_count": len(photo_ids),
+            "exif_dates": sorted(_collect_unique_dates(conn, photo_ids)),
+            "photo_ids": photo_ids,
+        }
+        for name, photo_ids in _segment_photo_ids(conn).items()
+    ]
 
     # filter: skip segments with < 3 photos
     segments = [s for s in segments if s["photo_count"] >= 3]
@@ -922,7 +823,7 @@ def suggest_exploration_plan(conn, args):
         "multi_month_2m": abs_pairs.get("multi_month_2m", []),
         "multi_month_3m": abs_pairs.get("multi_month_3m", []),
         "half_year": abs_pairs.get("half_year", []),
-        "recommended_dimensions": ["location_alias", "location_city", "person", "ai_event", "narration", "time_of_day", "time_weekday"],
+        "recommended_dimensions": ["location_alias", "location_city", "person", "ai_event", "fuzzy_time", "time_of_day", "time_weekday"],
     }
 
 
@@ -951,13 +852,13 @@ def build_evolving_pattern_mcp_server(graph_db_path: str):
 
     t1 = _make_tool(
         "list_time_segments",
-        "列出所有自然时间段（time alias）及其基础统计。",
+        "列出按拍摄间隔自动切出的时段（如'2025-07-12～07-18 厦门市'）及其基础统计。",
         {},
         list_time_segments,
     )
     t2 = _make_tool(
         "segment_profile",
-        "时间段画像：某个维度在指定时间段内的分布+全局baseline。param: alias(时间段标识, 支持'暑假'/'2025'/'2025-06'/'06'), dimension(见segment_profile文档)。",
+        "时间段画像：某个维度在指定时间段内的分布+全局baseline。param: alias(时间段标识, 支持自动时段名/'2025'/'2025-06'/'06'), dimension(见segment_profile文档)。",
         {"alias": str, "dimension": str},
         segment_profile,
     )
@@ -984,7 +885,7 @@ def build_evolving_pattern_mcp_server(graph_db_path: str):
     t5 = _make_tool(
         "suggest_exploration_plan",
         "返回所有值得探索的时间段对比对，按时长桶分组排序。\n"
-        "语义段: cross_year/same_point/same_short/same_medium/same_long/same_extended/cross_granularity。每条pair含a_equiv/b_equiv(等效别名组)。\n"
+        "自动时段: same_point/same_short/same_medium/same_long/same_extended/cross_granularity。\n"
         "绝对段: absolute_year/absolute_month_cross_year/absolute_season_cross_year/adjacent_months/multi_month_2m/multi_month_3m/half_year。\n"
         "param: min_photos(最小照片数阈值，默认5)。",
         {"min_photos": int},
