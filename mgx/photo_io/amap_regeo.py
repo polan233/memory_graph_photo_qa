@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 import os
 import time
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
 AMAP_REGEO_URL = "https://restapi.amap.com/v3/geocode/regeo"
+RATE_LIMIT_INFOCODES = frozenset({"10004", "10014", "10019", "10020", "10021"})
 
 
 def _first_str(value: Any) -> str:
@@ -124,11 +125,14 @@ def regeo_from_wgs84(
     latitude: float,
     longitude: float,
     *,
-    max_retries: int = 5,
-    initial_sleep: float = 1.0,
+    max_attempts: int = 10,
+    base_delay: float = 1.0,
+    max_delay: float = 60.0,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> dict | None:
+    """Admin dict, or None; only network errors, HTTP 429/5xx and rate-limit infocodes are retried."""
     key = os.getenv("AMAP_WEB_KEY", "").strip()
-    if not key:
+    if not key or _out_of_china(float(latitude), float(longitude)):
         return None
     lat_gcj, lon_gcj = wgs84_to_gcj02(float(latitude), float(longitude))
     radius = int(os.getenv("AMAP_REGEO_RADIUS", "1000"))
@@ -140,14 +144,21 @@ def regeo_from_wgs84(
         "output": "JSON",
     }
     headers = {"User-Agent": "OmniQuery-AmapRegeo/1.0"}
-    for attempt in range(1, max_retries + 1):
-        if attempt > 1:
-            time.sleep(initial_sleep * (2 ** (attempt - 2)))
-        response = requests.get(AMAP_REGEO_URL, params=params, headers=headers, timeout=15)
-        response.raise_for_status()
-        admin = parse_regeocode_response(response.json())
-        if admin:
-            return admin
+    for attempt in range(max_attempts):
+        if attempt:
+            sleep(min(base_delay * 2 ** (attempt - 1), max_delay))
+        try:
+            response = requests.get(AMAP_REGEO_URL, params=params, headers=headers, timeout=15)
+        except requests.RequestException:
+            continue
+        if response.status_code == 429 or response.status_code >= 500:
+            continue
+        if response.status_code >= 400:
+            return None
+        data = response.json()
+        if str(data.get("status")) != "1" and str(data.get("infocode")) in RATE_LIMIT_INFOCODES:
+            continue
+        return parse_regeocode_response(data)
     return None
 
 
