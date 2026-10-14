@@ -527,10 +527,10 @@ def run_smoke(
         smoke.checks.append(check_vlm(run_id, data_root, expected_photos=limit))
         smoke.checks.append(check_graph(run_id, data_root))
         smoke.checks.append(check_mining(run_id, data_root, phase_results.get("mining")))
-        if not skip_mining:
-            smoke.checks.append(check_omniquery(run_id, data_root))
         smoke.checks.append(check_retrieve(run_id, data_root, queries))
         smoke.checks.append(check_api(run_id, data_root))
+        if not skip_mining:
+            smoke.checks.append(check_omniquery(run_id, data_root))
     except Exception as exc:
         smoke.error = f"{exc}\n{traceback.format_exc()}"
         logger.exception("[%s] smoke failed", label)
