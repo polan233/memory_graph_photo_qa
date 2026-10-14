@@ -112,6 +112,10 @@ def test_offline_admins_get_district_address_edge(tmp_path, monkeypatch):
     props = json.loads(props)
     assert weight == 0.85 and props["match_level"] == "district" and props["sources"] == ["reverse_geocode"]
     assert all(p["location"]["admin"] == kyoto for p in _payloads(out["db_path"]))
+    units = sqlite3.connect(out["db_path"]).execute(
+        "SELECT text FROM context_text_units WHERE unit_type='address' AND photo_id=1 ORDER BY id"
+    )
+    assert [r[0] for r in units] == ["Japan", "Kyoto", "Kyōto Shi", "Arashiyama", "Kyōto Shi, Kyoto, Arashiyama, Japan"]
 
 
 def test_build_graph_for_run_without_vlm_cache_has_no_object_edges(tmp_path, monkeypatch):

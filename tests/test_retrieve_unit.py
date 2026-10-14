@@ -200,14 +200,47 @@ OFFLINE_ADMIN = canonical_admin(
 )
 
 
-def test_address_unit_from_admin():
-    node = ExplorerNode(1, 1, {"location": {"admin": OFFLINE_ADMIN | {"formatted_address": ""}}})
-    units = [u for u in context_units_from_node(node) if u["unit_type"] == "address"]
-    assert [(u["alias_kind"], u["text"]) for u in units] == [(None, "Japan Kyoto Kyōto Shi Arashiyama")]
-    assert not [u for u in context_units_from_node(ExplorerNode(2, 2, {"location": {"admin": {}}})) if u["unit_type"] == "address"]
+def _address_units(admin):
+    units = [u for u in context_units_from_node(ExplorerNode(1, 1, {"location": {"admin": admin}})) if u["unit_type"] == "address"]
+    assert all(u["alias_kind"] is None for u in units)
+    return [u["text"] for u in units]
 
 
-def _admin_run(tmp_path, monkeypatch):
+def test_address_units_per_admin_level():
+    assert _address_units(OFFLINE_ADMIN | {"formatted_address": ""}) == [
+        "Japan", "Kyoto", "Kyōto Shi", "Arashiyama", "Japan Kyoto Kyōto Shi Arashiyama",
+    ]
+    amap = canonical_admin(
+        {"formatted_address": "上海市虹口区广中路街道春满园B区", "province": "上海市", "city": "上海市",
+         "district": "虹口区", "township": "广中路街道", "street": "广中路", "aoi_name": "春满园B区"},
+        "amap",
+    )
+    assert _address_units(amap) == ["中国", "上海市", "虹口区", "广中路街道", "春满园B区", "上海市虹口区广中路街道春满园B区"]
+    assert _address_units({}) == []
+
+
+def test_short_address_query_matches_admin_level_not_full_address(tmp_path, monkeypatch):
+    shanghai = canonical_admin(
+        {"formatted_address": "上海市虹口区广中路街道春满园B区", "province": "上海市", "city": "上海市", "district": "虹口区"},
+        "amap",
+    )
+    kyoto = canonical_admin(
+        {"formatted_address": "日本京都府京都市岚山", "country": "日本", "province": "京都府", "city": "京都市", "district": "岚山"},
+        "reverse_geocode",
+    )
+    run_id = _admin_run(tmp_path, monkeypatch, admins=(shanghai, kyoto))
+    diluted = {"上海": [1.0, 0.0, 0.0], "上海市": [1.0, 0.0, 0.0], shanghai["formatted_address"]: [0.47, 0.88, 0.0],
+               kyoto["formatted_address"]: [0.56, 0.0, 0.83]}
+    monkeypatch.setattr("mgx.retrieve.nl.embed_texts", lambda texts: [diluted.get(t, [0.0, 0.0, 1.0]) for t in texts])
+    monkeypatch.setattr("mgx.graph.context_units.embed_texts", lambda texts: [diluted.get(t, [0.0, 1.0, 0.0]) for t in texts])
+    from mgx.retrieve.nl import retrieve_photos_by_nl
+
+    scores = _addr_scores(retrieve_photos_by_nl(run_id, nl_description="散步", address="上海", data_root=tmp_path))
+    assert scores[1] == pytest.approx(1.0)
+    assert scores[2] < 0.6
+
+
+def _admin_run(tmp_path, monkeypatch, admins=(AMAP_ADMIN, OFFLINE_ADMIN)):
     monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
     monkeypatch.setenv("MGX_DATA_ROOT", str(tmp_path))
     photo = tmp_path / "p.jpg"
@@ -217,7 +250,7 @@ def _admin_run(tmp_path, monkeypatch):
     graph_path.unlink(missing_ok=True)
     graph = connect_graph_db(graph_path)
     nodes = []
-    for pid, admin in ((1, AMAP_ADMIN), (2, OFFLINE_ADMIN)):
+    for pid, admin in enumerate(admins, start=1):
         payload = {"photo_id": pid, "ai_event": "散步", "location": {"full": admin["formatted_address"], "admin": admin}}
         cur = graph.execute(
             "INSERT INTO nodes (photo_id, type, payload_json) VALUES (?, 'memory', ?)",

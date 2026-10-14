@@ -53,3 +53,9 @@ def admin_address_text(admin: dict) -> str:
         return admin["formatted_address"]
     levels = [admin.get(level, "") for level in ADMIN_LEVELS[:-1]] + [admin_place(admin)]
     return " ".join(v for v in levels if v)
+
+
+def admin_address_texts(admin: dict) -> list[str]:
+    """Distinct retrieval texts: country..township names, place, then the full address."""
+    texts = [admin.get(level, "") for level in ADMIN_LEVELS[:5]] + [admin_place(admin), admin_address_text(admin)]
+    return list(dict.fromkeys(t for t in texts if t))

@@ -46,6 +46,8 @@ run.db + cache/faces + cache/vlm
 
 高德和离线来源走同一套比较，没有按来源分支。离线地名入库时已译成简体中文（见 `photo-ingest.md`），东京特别区对齐到 city=东京都、district=区，同一次东京行程不同区的两张照片在 city 级相交（0.70）。离线翻译失败时保留罗马字，和高德中文名比不上，会被当成不同国家。
 
+构图同时把每个节点的文本证据写进 `context_text_units`（`mgx/graph/context_units.py` 的 `context_units_from_node`）：AI 语义、`objects`，以及地址。地址单元 `unit_type='address'`、`alias_kind` 为空，由 `admin_address_texts` 从行政区字典生成，每个非空层级（country 到 township）一条、place 一条、完整地址一条，同节点同文本去重，高德与离线来源一样。检索 `addr` 域怎么用它们见 `retrieval.md`。
+
 `person_edge` 比较人脸 embedding，低于 0.5 不落边。验收里出现过最大余弦 0.486、因此 0 条 person 边，这是阈值行为，不是构图失败。
 
 ## File Locations

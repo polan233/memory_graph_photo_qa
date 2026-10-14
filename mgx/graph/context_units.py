@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Sequence
 
 from mgx.graph.common import TEXT_EMBED_MODEL, cosine_similarity, embed_texts
 from mgx.graph.schema import ExplorerNode
-from mgx.photo_io.admin_schema import admin_address_text
+from mgx.photo_io.admin_schema import admin_address_texts
 
 DEFAULT_MODEL = TEXT_EMBED_MODEL
 _AI_SEMANTIC_FIELDS = (("ai_time", "time"), ("ai_location", "location"), ("ai_event", "event"))
@@ -35,10 +35,9 @@ def context_units_from_node(node: ExplorerNode) -> List[Dict[str, Any]]:
         if text:
             units.append({"unit_type": "object", "alias_kind": "object", "text": text, "payload": {}})
     admin = (node.payload.get("location") or {}).get("admin") or {}
-    address = admin_address_text(admin)
-    if address:
+    for text in admin_address_texts(admin):
         units.append({
-            "unit_type": "address", "alias_kind": None, "text": address,
+            "unit_type": "address", "alias_kind": None, "text": text,
             "payload": {"source": admin.get("source", "")},
         })
     return units
