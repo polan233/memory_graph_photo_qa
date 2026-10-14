@@ -37,3 +37,5 @@
 ## Configuration
 
 滑窗 prompt 正文来自 OmniQuery，已删除 theme 句子和按仓库根加载 `.env` 的逻辑。滑窗 prompt（composite、merge、semantic knowledge）仍读 `PROMPT_LANGUAGE`，默认 `zh`，在 import prompt 模块时绑定。照片信息提取的 prompt 在 `mgx/vlm/prompts.py`，固定中文（OCR 用百炼内置英文 prompt），不读这个变量。Baseline 不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
+
+`MGX_CONCURRENCY`（默认 8）：composite 和 knowledge 两轮的每窗口调用各自并发，窗口之间没有依赖（knowledge 窗口只依赖已经合并完的 contexts），结果按窗口顺序收集。合并（`_merge_nodes_sliding_window`）每一步依赖上一步的节点列表，保持顺序执行。`baseline.db` 只在调用线程写。

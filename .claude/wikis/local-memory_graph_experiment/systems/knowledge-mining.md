@@ -79,5 +79,6 @@ graph.db
 - `DASHSCOPE_API_KEY`：打标签、滑窗知识与部分文本调用
 - `MGX_VLM_MODEL`（默认 `qwen3.8-max`）：打标签的文本调用
 - `TOPIC_TEXT_MODEL`（默认 `qwen3-max`）：图谱滑窗知识
+- `MGX_CONCURRENCY`（默认 8）：打标签按照片并发，图谱滑窗知识的每窗口调用和每个合并组（3 窗口一组，组间独立）并发。读库（节点、窗口文本）和 `DELETE`/`INSERT` 都在调用线程，按 `photo_id`、窗口顺序写
 - `EVOLVING_SEGMENT_WINDOW=5`、`EVOLVING_SEGMENT_RATIO=10`、`EVOLVING_SEGMENT_MIN_HOURS=6`、`EVOLVING_SEGMENT_MAX_HOURS=168`：自动时段
 - `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL`（默认 `deepseek-v4-pro`）

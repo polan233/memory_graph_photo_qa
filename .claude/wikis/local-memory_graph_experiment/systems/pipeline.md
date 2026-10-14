@@ -9,8 +9,8 @@
 `DEFAULT_PHASES`（`mgx/pipeline/runner.py:18`）：
 
 1. `ingest` → `ingest_run`
-2. `face_detect` → `run_face_detect`（`mgx/pipeline/phases_face_vlm.py:33`）
-3. `vlm_semantics` → `run_vlm_semantics`（同文件 `:53`）
+2. `face_detect` → `run_face_detect`（`mgx/pipeline/phases_face_vlm.py:34`）
+3. `vlm_semantics` → `run_vlm_semantics`（同文件 `:54`）
 4. `build_graph` → `build_graph_for_run`
 5. `knowledge_mining` → `run_mining`
 
@@ -28,6 +28,14 @@
 OCR 用百炼内置的通用文字识别 prompt（`Please output only the text content from the image without any additional descriptions or formatting.`），因为 `qwen-vl-ocr` 在自定义 JSON prompt 上输出退化。回复是纯文本，`ocr_fields` 按行拆分、去掉空行得到 `text_blocks`，`all_text` 用换行拼接；空回复就是 `[]` 和 `""`。
 
 前三次调用走 `invoke_json_with_backoff`，OCR 走 `invoke_text_with_backoff`（都在 `mgx/llm.py`，共用一套重试规则）：指数退避从 1 秒起翻倍，单次上限 60 秒，最多 10 次，内容审核错误和 400/401/403/404 这类配置错误不重试，SDK 自带的重试关掉（`max_retries=0`）。一次调用的回复要包含这组的全部字段键才算成功。10 次都失败时这次调用的字段不写缓存，不影响其他调用和其他照片。缓存按调用分组：字段键不存在就是没成功，下次只补这几次调用；键存在但为空是模型判断为空，不重抽。旧缓存缺 `environment`、`text_blocks`，或 `objects` 还是字符串时也会补抽。返回值里 `failed` 是仍有缺失调用的照片数。
+
+### 并发
+
+网络调用用 `mgx/concurrency.py` 的 `thread_map` 并发，`MGX_CONCURRENCY` 是每个线程池的 worker 上限（默认 8，设 1 时在调用线程里顺序执行）。`thread_map` 按输入顺序返回结果，所以输出、计数和写库顺序都和顺序执行一样。SQLite 连接只在创建它的线程里用：worker 只做模型调用和写自己那张照片的缓存文件，读库和写库都在调用线程。
+
+- `ingest`：每张照片的 EXIF 与高德、JPEG 预览、DashScope 图片向量在 worker 里做，`upsert_photo` 按 manifest 顺序在调用线程写。向量是 HTTP 调用，不是本地模型
+- `vlm_semantics`：照片之间并发，每张照片缺的几次调用之间也并发（嵌套线程池），同一时刻最多约 4 × `MGX_CONCURRENCY` 个请求。每个 worker 只写自己的 `cache/vlm/<photo_id>.json`
+- `face_detect`：InsightFace 本地推理，保持顺序
 
 `start_pipeline` 在后台线程执行。`write_progress` 先写 `progress.json.tmp` 再 `os.replace`，避免读到半截 JSON。
 
@@ -48,6 +56,7 @@ GET /api/runs/<id>/progress
 - `mgx/pipeline/runner.py`
 - `mgx/pipeline/phases_face_vlm.py`
 - `mgx/vlm/extractor.py`、`mgx/vlm/prompts.py`、`mgx/vlm/cache.py`
+- `mgx/concurrency.py`（`max_workers`、`thread_map`；测试 `tests/test_concurrency.py`）
 - `scripts/build_graph.py`、`scripts/run_mining.py`、`scripts/acceptance_smoke.py`
 - 测试：`tests/test_runner_progress.py`、`tests/test_face_phase_unit.py`、`tests/test_vlm_extractor.py`、`tests/test_llm_backoff.py`
 
