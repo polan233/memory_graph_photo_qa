@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -95,6 +96,20 @@ def test_empty_inputs_skip_model_call(tmp_path):
     conn = _graph(tmp_path, {1: {"ai_time": ""}})
     stats = generate_tags(conn, cache_dir=tmp_path / "tags", invoke=lambda p: pytest.fail("no call expected"))
     assert stats == {"time": 0, "location": 0, "event": 0, "failed": 0}
+
+
+def test_rows_follow_photo_order_when_calls_finish_out_of_order(tmp_path, monkeypatch):
+    monkeypatch.delenv("MGX_CONCURRENCY", raising=False)
+    conn = _graph(tmp_path, {i: {**BEACH, "ai_time": "", "ai_event": f"事件{i}"} for i in (1, 2, 3)})
+
+    def invoke(prompt):
+        i = next(i for i in (1, 2, 3) if f"事件{i}" in prompt)
+        time.sleep(0.1 * (3 - i))
+        return None if i == 2 else {"location": [f"地点{i}"], "event": []}
+
+    stats = generate_tags(conn, cache_dir=tmp_path / "tags", invoke=invoke)
+    assert _alias_rows(conn) == [("location", "地点1"), ("location", "地点3")]
+    assert stats == {"time": 0, "location": 2, "event": 0, "failed": 1}
 
 
 def test_split_phrases():

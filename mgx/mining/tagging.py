@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from mgx.concurrency import thread_map
 from mgx.graph.context_units import text_hash
 
 TAG_KINDS = ("time", "location", "event")
@@ -85,16 +86,17 @@ def _model_tags(payload: dict, cache_file: Path, invoke: Invoke) -> dict | None:
 def generate_tags(graph_conn, *, cache_dir: Path, invoke: Invoke = default_invoke) -> dict[str, int]:
     """Rewrite all `alias` units from node payloads; returns tag counts per kind and failed photo count."""
     cache_dir.mkdir(parents=True, exist_ok=True)
+    rows = graph_conn.execute(
+        "SELECT id, photo_id, payload_json FROM nodes WHERE type='memory' ORDER BY photo_id"
+    ).fetchall()
+    jobs = [(json.loads(row["payload_json"]), cache_dir / f"{row['photo_id']}.json") for row in rows]
+    model_tags = thread_map(lambda job: _model_tags(*job, invoke), jobs)
+
     graph_conn.execute("DELETE FROM context_text_units WHERE unit_type='alias'")
     now = datetime.now(timezone.utc).isoformat()
     stats = {kind: 0 for kind in TAG_KINDS}
     failed = 0
-    rows = graph_conn.execute(
-        "SELECT id, photo_id, payload_json FROM nodes WHERE type='memory' ORDER BY photo_id"
-    ).fetchall()
-    for row in rows:
-        payload = json.loads(row["payload_json"])
-        tags = _model_tags(payload, cache_dir / f"{row['photo_id']}.json", invoke)
+    for row, (payload, _), tags in zip(rows, jobs, model_tags):
         if tags is None:
             failed += 1
             tags = {"location": [], "event": []}
