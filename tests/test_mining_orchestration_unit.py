@@ -26,6 +26,12 @@ def tmp_graph(tmp_path):
     return path
 
 
+def _stub_pre_steps(monkeypatch, order):
+    monkeypatch.setattr(f"{ORCH}.generate_tags", lambda conn, cache_dir: order.append("g") or {"time": 1, "location": 0, "event": 0, "failed": 0})
+    monkeypatch.setattr(f"{ORCH}.ensure_context_text_embeddings", lambda conn: order.append("e") or {})
+    monkeypatch.setattr(f"{ORCH}.segment_report", lambda conn: {"mode": "fallback", "segment_count": 0, "comparable_count": 0})
+
+
 def test_graph_schema_has_mining_tables(tmp_graph):
     conn = sqlite3.connect(str(tmp_graph))
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -52,6 +58,7 @@ def test_run_mining_calls_consolidation_triple_then_baseline(monkeypatch, tmp_gr
         conn.commit()
         return {"windows": 1}
 
+    _stub_pre_steps(monkeypatch, order)
     monkeypatch.setattr(f"{ORCH}.run_full_consolidation", lambda c: order.append("c") or {})
     monkeypatch.setattr(f"{ORCH}.run_triple_pattern_mining", fake_triple)
     monkeypatch.setattr(f"{ORCH}.run_baseline_knowledge_mining", fake_baseline)
@@ -59,7 +66,9 @@ def test_run_mining_calls_consolidation_triple_then_baseline(monkeypatch, tmp_gr
 
     result = run_mining("fake", graph_db_path=tmp_graph)
 
-    assert order == ["c", "t", "b"]
+    assert order == ["g", "e", "c", "t", "b"]
+    assert result["tags"]["time"] == 1
+    assert result["segments"]["mode"] == "fallback"
     assert result["triple"] == {"results": {"stable": {}}}
     assert result["baseline"] == {"windows": 1}
     assert result["pattern_count"] == 1
@@ -74,6 +83,7 @@ def test_baseline_failure_does_not_block_triple(monkeypatch, tmp_graph):
     def boom(*a, **k):
         raise RuntimeError("baseline down")
 
+    _stub_pre_steps(monkeypatch, [])
     monkeypatch.setattr(f"{ORCH}.run_full_consolidation", lambda c: {})
     monkeypatch.setattr(f"{ORCH}.run_triple_pattern_mining", fake_triple)
     monkeypatch.setattr(f"{ORCH}.run_baseline_knowledge_mining", boom)

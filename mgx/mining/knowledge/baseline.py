@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -11,6 +12,7 @@ from typing import Any
 from mgx.graph.common import embed_texts
 from mgx.llm import invoke_engine_json
 from mgx.llm import QwenEngine
+from mgx.mining.tagging import TAG_KINDS
 
 _WINDOW_SIZE = 10
 _OVERLAP = 2
@@ -70,6 +72,10 @@ Others are genuinely distinct — keep them separate.
 Output JSON: {{"merged_knowledge": [{{"knowledge_title": "...", "knowledge": "...", "photo_ids": [...]}}]}}
 Only output JSON, no markdown.
 """
+
+
+def _text_model() -> str:
+    return os.getenv("TOPIC_TEXT_MODEL", "qwen3-max")
 
 
 def _compute_embedding(text: str) -> str | None:
@@ -132,22 +138,25 @@ def _photo_id_to_text(graph_conn, photo_id: int) -> str:
     loc = payload.get("location", {})
     if loc:
         lines.append(f"location: {json.dumps(loc, ensure_ascii=False)}")
-    caption = payload.get("ai_caption") or payload.get("caption") or payload.get("ai_event")
-    if caption:
-        lines.append(f"caption: {caption}")
+    if payload.get("ai_event"):
+        lines.append(f"caption: {payload['ai_event']}")
+    if payload.get("environment"):
+        lines.append(f"environment: {payload['environment']}")
     objects = payload.get("objects") or []
     if objects:
         lines.append(f"objects: {', '.join(map(str, objects))}")
-    people = (payload.get("people") or {}).get("aliases", [])
-    if people:
-        lines.append(f"people: {', '.join(map(str, people))}")
+    if payload.get("all_text"):
+        lines.append(f"ocr: {payload['all_text']}")
 
-    narrations = graph_conn.execute(
-        "SELECT text FROM context_text_units WHERE photo_id=? AND unit_type IN ('raw_narration','this_photo_memory','related_memory')",
+    tags: dict[str, list[str]] = {kind: [] for kind in TAG_KINDS}
+    for kind, text in graph_conn.execute(
+        "SELECT alias_kind, text FROM context_text_units WHERE photo_id=? AND unit_type='alias' ORDER BY id",
         (photo_id,),
-    ).fetchall()
-    for nr in narrations:
-        lines.append(f"narration: {nr[0]}")
+    ).fetchall():
+        tags.setdefault(kind, []).append(text)
+    for kind in TAG_KINDS:
+        if tags[kind]:
+            lines.append(f"{kind}_tags: {', '.join(tags[kind])}")
 
     return "\n".join(lines)
 
@@ -159,7 +168,7 @@ def _extract_window_knowledge(window_photos: list[int], graph_conn) -> list[dict
     )
     prompt = _SINGLE_WINDOW_PROMPT + f"\n\n{window_text}"
 
-    engine = QwenEngine(model_name="qwen3.7-max")
+    engine = QwenEngine(model_name=_text_model())
     last_error = None
     for attempt in range(_MAX_RETRIES):
         try:
@@ -206,7 +215,7 @@ def _merge_window_knowledge(knowledge_groups: list[list[dict]]) -> list[dict]:
             window_3_knowledge=window_texts[2] if len(window_texts) > 2 else "N/A",
         )
 
-        engine = QwenEngine(model_name="qwen3.7-max")
+        engine = QwenEngine(model_name=_text_model())
         last_error = None
         for attempt in range(_MAX_RETRIES):
             try:
