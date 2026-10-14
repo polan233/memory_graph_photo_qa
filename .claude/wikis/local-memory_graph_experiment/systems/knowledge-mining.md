@@ -24,19 +24,19 @@ Pattern agent 走 claude-agent-sdk，环境变量把 Anthropic 兼容接口指�
 
 | `alias_kind` | 输入 | 产出 |
 | --- | --- | --- |
-| `time` | `fuzzy_time` | 按逗号拆成短词，不调模型 |
+| `time` | `fuzzy_time` | 按 `,，、;；` 拆成短词，不调模型 |
 | `location` | `environment` + `fuzzy_location` | 1–3 个地点标签 |
 | `event` | `activity` + `caption`（即 `ai_event`），`all_text` 作参考 | 1–3 个事件标签 |
 
-`location` 与 `event` 是同一次文本调用，模型 `MGX_VLM_MODEL`，不传图片，走 `invoke_json_with_backoff`。结果缓存在 `cache/tags/<photo_id>.json`。10 次都失败时这张照片本次只有 `time` 标签，不写缓存，下次挖掘重试。OCR 文字只帮模型认场所和活动，不单独成标签。
+`location` 与 `event` 是同一次文本调用，模型 `MGX_VLM_MODEL`，不传图片，走 `invoke_json_with_backoff`。结果缓存在 `cache/tags/<photo_id>.json`，缓存里同时存四个输入字段，输入变了就重新打标签。回复里 `location`、`event` 两个键都没有时算失败。10 次都失败时这张照片本次只有 `time` 标签，不写缓存，下次挖掘重试。OCR 文字只帮模型认场所和活动，不单独成标签。
 
-合并：同 kind 内 embedding 相似度高于 0.85 的标签作为候选，LLM 确认后写入 `consolidated_entities`。人脸聚类按人脸数从多到少命名「人物#1」「人物#2」……；没有人物别名，读人物的地方都读人脸聚类。
+合并：同 kind 内 embedding 相似度高于 0.85 的标签作为候选，LLM 确认后写入 `consolidated_entities`。人脸聚类按照片数从多到少命名「人物#1」「人物#2」……；没有人物别名，读人物的地方都读人脸聚类。
 
 ### 计数与维度
 
 `mgx/mining/labels.py` 的 `photo_tags` 把原始标签映射到合并后的规范名，没合并的用原文；`photo_persons` 读人脸聚类。种子、Stable 扫描、`cross_analyze` 都用规范名计数。
 
-- 种子：人脸聚类和 time/location/event 标签是一级种子，物体聚类是二级种子
+- 种子：人脸聚类和 time/location/event 标签是一级种子，物体聚类是二级种子。覆盖照片比例超过 `max_seed_coverage_ratio`（和二级种子同一个比例）的标签不做种子；照片群种子两两配对时也跳过这类标签和实体
 - Stable：时间、地点、活动扫描读标签分布，活动聚类对 `event` 标签做 embedding。`cross_analyze` 的 `location_ai_type` 读 `location` 标签，`event` 读 `event` 标签，`person` 读人脸聚类，新增 `fuzzy_time` 读 `time` 标签
 - Evolving：`location_alias` 读 `location` 标签，`ai_event` 读 `event` 标签，新增 `fuzzy_time` 读 `time` 标签
 - `narration` 维度、它的必查项和单照片叙述种子都已去掉

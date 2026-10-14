@@ -25,7 +25,7 @@
 | environment | `MGX_VLM_MODEL` | `environment` | `""` |
 | OCR | `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`） | `text_blocks`、`all_text` | `[]`、`""` |
 
-调用走 `invoke_json_with_backoff`（`mgx/llm.py`）：指数退避从 1 秒起翻倍，单次上限 60 秒，最多 10 次，内容审核错误不重试。10 次都失败时这次调用的字段不写缓存，不影响其他调用和其他照片。缓存按调用分组：字段键不存在就是没成功，下次只补这几次调用；键存在但为空是模型判断为空，不重抽。旧缓存缺 `environment`、`text_blocks`，或 `objects` 还是字符串时也会补抽。返回值里 `failed` 是仍有缺失调用的照片数。
+调用走 `invoke_json_with_backoff`（`mgx/llm.py`）：指数退避从 1 秒起翻倍，单次上限 60 秒，最多 10 次，内容审核错误和 400/401/403/404 这类配置错误不重试，SDK 自带的重试关掉（`max_retries=0`）。一次调用的回复要包含这组的全部字段键才算成功。10 次都失败时这次调用的字段不写缓存，不影响其他调用和其他照片。缓存按调用分组：字段键不存在就是没成功，下次只补这几次调用；键存在但为空是模型判断为空，不重抽。旧缓存缺 `environment`、`text_blocks`，或 `objects` 还是字符串时也会补抽。返回值里 `failed` 是仍有缺失调用的照片数。
 
 `start_pipeline` 在后台线程执行。`write_progress` 先写 `progress.json.tmp` 再 `os.replace`，避免读到半截 JSON。
 

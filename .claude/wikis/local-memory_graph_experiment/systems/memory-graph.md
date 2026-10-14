@@ -15,7 +15,7 @@
 
 `person_edge` 与 `object_edge` 默认最小权重 0.5，可用 `EXPLORER_<TABLE>_MIN_WEIGHT` 覆盖。其他边表（含 `environment_edge`，和 `ai_event_edge` 相同）走 `EXPLORER_EDGE_MIN_WEIGHT`，默认 0。
 
-LLM 推出的字段，边权就是两条文本 embedding 的余弦，不乘系数，空文本不建边（`build_ai_semantic_edges`）：
+LLM 推出的字段，边权就是两条文本 embedding 的余弦，不乘系数，空文本不建边。前四行由 `build_ai_semantic_edges` 建，`objects` 由 `build_object_edges` 建：
 
 | 字段 | 边 |
 | --- | --- |
@@ -23,7 +23,7 @@ LLM 推出的字段，边权就是两条文本 embedding 的余弦，不乘系�
 | `fuzzy_location`（`ai_location`） | `ai_location_edge` |
 | `caption` 与 `activity` 合成的 `ai_event` | `ai_event_edge` |
 | `environment` | `environment_edge` |
-| `objects` | `object_edge`，两个列表里余弦最高的一对 |
+| `objects` | `object_edge`（`build_object_edges`），两个列表里余弦最高的一对，严格最小权重 0.5 |
 
 `ai_time_edge`、`ai_location_edge` 原来的 0.5 系数已去掉。OCR 的 `text_blocks`、`all_text` 写进节点 payload，但不建边。
 
