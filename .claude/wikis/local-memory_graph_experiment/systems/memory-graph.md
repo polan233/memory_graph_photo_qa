@@ -6,20 +6,32 @@
 
 ## Components
 
-- `connect_graph_db`（`mgx/graph/schema.py:195`）
-- `ExplorerNode`（同文件 `:206`）
+- `connect_graph_db`（`mgx/graph/schema.py:196`）
+- `ExplorerNode`（同文件 `:207`）
 - `build_graph_for_run`（`mgx/graph/repository.py`）
-- `build_edges`（`mgx/graph/edge_builders.py:172`）
+- `build_edges`（`mgx/graph/edge_builders.py:173`）
 
-边表（`EDGE_TABLES`，`schema.py:13`）：`time_year_edge`、`time_season_edge`、`time_month_edge`、`time_day_edge`、`address_edge`、`person_edge`、`vision_edge`、`ai_time_edge`、`ai_location_edge`、`ai_event_edge`、`object_edge`。
+边表（`EDGE_TABLES`，`schema.py:13`）：`time_year_edge`、`time_season_edge`、`time_month_edge`、`time_day_edge`、`address_edge`、`person_edge`、`vision_edge`、`ai_time_edge`、`ai_location_edge`、`ai_event_edge`、`environment_edge`、`object_edge`。
 
-`person_edge` 与 `object_edge` 默认最小权重 0.5，可用 `EXPLORER_<TABLE>_MIN_WEIGHT` 覆盖。
+`person_edge` 与 `object_edge` 默认最小权重 0.5，可用 `EXPLORER_<TABLE>_MIN_WEIGHT` 覆盖。其他边表（含 `environment_edge`，和 `ai_event_edge` 相同）走 `EXPLORER_EDGE_MIN_WEIGHT`，默认 0。
+
+LLM 推出的字段，边权就是两条文本 embedding 的余弦，不乘系数，空文本不建边（`build_ai_semantic_edges`）：
+
+| 字段 | 边 |
+| --- | --- |
+| `fuzzy_time`（payload 里是 `ai_time`） | `ai_time_edge` |
+| `fuzzy_location`（`ai_location`） | `ai_location_edge` |
+| `caption` 与 `activity` 合成的 `ai_event` | `ai_event_edge` |
+| `environment` | `environment_edge` |
+| `objects` | `object_edge`，两个列表里余弦最高的一对 |
+
+`ai_time_edge`、`ai_location_edge` 原来的 0.5 系数已去掉。OCR 的 `text_blocks`、`all_text` 写进节点 payload，但不建边。
 
 ## Data Flow
 
 ```
 run.db + cache/faces + cache/vlm
-  → memory 节点 payload（time、location.full、location.admin、people.faces、objects）
+  → memory 节点 payload（time、location.full、location.admin、people.faces、objects、ai_time、ai_location、ai_event、environment、text_blocks、all_text）
   → 两两 build_*_edge
   → graph.db
 ```
@@ -34,7 +46,7 @@ run.db + cache/faces + cache/vlm
 - `mgx/graph/edge_builders.py`
 - `mgx/graph/repository.py`
 - `mgx/graph/viz.py`（`expand_graph`、`graph_stats`）
-- 测试：`tests/test_build_graph.py`、`tests/test_object_edge.py`、`tests/test_graph_schema_no_sam.py`
+- 测试：`tests/test_build_graph.py`、`tests/test_object_edge.py`、`tests/test_semantic_edges.py`、`tests/test_graph_schema_no_sam.py`
 
 ## Dependencies
 

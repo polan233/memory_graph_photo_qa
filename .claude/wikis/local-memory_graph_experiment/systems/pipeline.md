@@ -9,10 +9,23 @@
 `DEFAULT_PHASES`（`mgx/pipeline/runner.py:18`）：
 
 1. `ingest` → `ingest_run`
-2. `face_detect` → `run_face_detect`（`mgx/pipeline/phases_face_vlm.py:32`）
-3. `vlm_semantics` → `run_vlm_semantics`（同文件 `:52`），模型 `MGX_VLM_MODEL`，默认 `qwen3.7-plus`
+2. `face_detect` → `run_face_detect`（`mgx/pipeline/phases_face_vlm.py:33`）
+3. `vlm_semantics` → `run_vlm_semantics`（同文件 `:53`）
 4. `build_graph` → `build_graph_for_run`
 5. `knowledge_mining` → `run_mining`
+
+前三个阶段合起来是「信息提取」，`build_graph` 是「图谱构建」，`knowledge_mining` 是「知识挖掘」。OmniQuery baseline 只有「信息提取 → 知识挖掘」，它的信息提取就是读第 3 阶段的缓存。
+
+`vlm_semantics` 每张照片四次 VLM 调用（`mgx/vlm/extractor.py`，prompt 在 `mgx/vlm/prompts.py`，固定中文）：
+
+| 调用 | 模型 | 字段 | 空值 |
+| --- | --- | --- | --- |
+| 共享 | `MGX_VLM_MODEL`（默认 `qwen3.8-max`） | `caption`、`activity`、`fuzzy_time`、`fuzzy_location` | `""` |
+| objects | `MGX_VLM_MODEL` | `objects`（字符串列表，最多 20 个） | `[]` |
+| environment | `MGX_VLM_MODEL` | `environment` | `""` |
+| OCR | `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`） | `text_blocks`、`all_text` | `[]`、`""` |
+
+调用走 `invoke_json_with_backoff`（`mgx/llm.py`）：指数退避从 1 秒起翻倍，单次上限 60 秒，最多 10 次，内容审核错误不重试。10 次都失败时这次调用的字段不写缓存，不影响其他调用和其他照片。缓存按调用分组：字段键不存在就是没成功，下次只补这几次调用；键存在但为空是模型判断为空，不重抽。旧缓存缺 `environment`、`text_blocks`，或 `objects` 还是字符串时也会补抽。返回值里 `failed` 是仍有缺失调用的照片数。
 
 `start_pipeline` 在后台线程执行。`write_progress` 先写 `progress.json.tmp` 再 `os.replace`，避免读到半截 JSON。
 
@@ -26,14 +39,15 @@ POST /api/runs/<id>/pipeline
 GET /api/runs/<id>/progress
 ```
 
-人脸 JSON 缓存在 `cache/faces/<photo_id>.json`，图谱 VLM 缓存在 `cache/vlm/<photo_id>.json`。`MGX_CACHE_ROOT` 非空时，缓存根改到该目录下的 `<run_id>/`。
+人脸 JSON 缓存在 `cache/faces/<photo_id>.json`，VLM 缓存在 `cache/vlm/<photo_id>.json`（`mgx/vlm/cache.py`，图谱和 baseline 共用），知识挖掘的标签缓存在 `cache/tags/<photo_id>.json`。`MGX_CACHE_ROOT` 非空时，缓存根改到该目录下的 `<run_id>/`。
 
 ## File Locations
 
 - `mgx/pipeline/runner.py`
 - `mgx/pipeline/phases_face_vlm.py`
+- `mgx/vlm/extractor.py`、`mgx/vlm/prompts.py`、`mgx/vlm/cache.py`
 - `scripts/build_graph.py`、`scripts/run_mining.py`、`scripts/acceptance_smoke.py`
-- 测试：`tests/test_runner_progress.py`、`tests/test_face_phase_unit.py`、`tests/test_vlm_objects_parse.py`
+- 测试：`tests/test_runner_progress.py`、`tests/test_face_phase_unit.py`、`tests/test_vlm_extractor.py`、`tests/test_llm_backoff.py`
 
 ## Error Handling
 

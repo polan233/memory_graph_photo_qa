@@ -15,6 +15,8 @@
 
 `mgx/retrieve/baseline.py` 只是未实现占位，两条都不是。
 
+阶段口径：Memory graph 是「信息提取 → 图谱构建 → 知识挖掘」，Baseline 是「信息提取 → 知识挖掘」。画面语义只在图谱的 `vlm_semantics` 阶段提取一次，写进 `cache/vlm/<photo_id>.json`，baseline 直接读这份缓存。
+
 ## 和另外两个仓库的关系
 
 - `/Users/polan/PersonalizedMemoryAgemt`：生产后端。地点边用行政区层级权重。本仓的 `address_edge` 仍是 `location.full` 的文本相似度，层级权重没有迁。
@@ -30,7 +32,7 @@
 | 环境 | conda `remiassist`（Python 命令用这个环境） |
 | Web | Flask，`scripts/run_server.py --port 5050` |
 | 数据 | 每个 run 一个目录：`run.db`、`graph.db`、可选 `baseline.db` |
-| 视觉/文本 | DashScope。图谱 VLM 默认 `qwen3.7-plus` |
+| 视觉/文本 | DashScope。VLM 默认 `qwen3.8-max`，OCR 默认 `qwen-vl-ocr` |
 | 人脸 | InsightFace |
 | Pattern agent | claude-agent-sdk → DeepSeek，需要本机 `claude` CLI |
 | 逆地理 | 高德。`AMAP_WEB_KEY`，WGS84 转 GCJ-02 |
@@ -81,14 +83,17 @@ conda run -n remiassist pytest tests/ -q
 
 离线单测加 `MGX_SKIP_EMBEDDING=1`。
 
-OmniQuery baseline 在本账号上把图像模型改成可用的：
+OmniQuery baseline 不调用视觉模型。先跑完流水线的 `vlm_semantics`，再：
 
 ```bash
-INFO_IMAGE_MODEL=qwen3.7-plus INFO_OCR_MODEL=qwen3.7-plus \
-  python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
+python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 ```
 
-代码默认仍是 `qwen-vl-plus` / `qwen-vl-ocr`，这个账号会 404。
+只要有照片的 `cache/vlm/` 缺字段，baseline 直接报错并列出照片 id。
+
+照片信息提取是四次 VLM 调用：共享四字段（`caption`、`activity`、`fuzzy_time`、`fuzzy_location`）、`objects`、`environment` 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。Prompt 固定中文。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
+
+2026-10-14 在本账号上探测过：`qwen3.8-max` 可用，支持图片输入。`qwen-vl-ocr` 能调用，但在 2 张本地图上 JSON 和纯文本两种 OCR 输出都不完整或退化，同两张图 `qwen3.8-max` 能认出文字。`MGX_OCR_MODEL` 默认是否改成 `qwen3.8-max` 等用户决定，代码默认没改。
 
 ## 数据约定
 

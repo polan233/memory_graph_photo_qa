@@ -6,7 +6,7 @@
 
 ## Interface
 
-- `run_face_detect`（`mgx/pipeline/phases_face_vlm.py:32`）：读 JPEG，写 `cache/faces/<photo_id>.json`，并写入 `run.db` 的 `faces`
+- `run_face_detect`（`mgx/pipeline/phases_face_vlm.py:33`）：读 JPEG，写 `cache/faces/<photo_id>.json`，并写入 `run.db` 的 `faces`
 - `mgx/media/face.py`：InsightFace 调用
 - `sync_face_units` 与 `mgx/mining/consolidation/face_clustering.py`：挖掘前把人脸收成可聚类单元
 

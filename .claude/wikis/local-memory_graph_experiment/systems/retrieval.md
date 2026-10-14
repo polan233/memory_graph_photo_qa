@@ -25,6 +25,8 @@
 
 检索读 `graph.db`，不读 `baseline.db`。
 
+照片信息提取改成四次 VLM、人工别名换成模型标签之后，检索只保证在新数据上不报错，效果没调。`alias` 单元现在是 time/location/event 标签，没有人物别名和叙述单元，`people` 域永远为空。后续要改的点见 [`docs/notes/retrieval-followups.md`](../../../../docs/notes/retrieval-followups.md)。
+
 ## File Locations
 
 - `mgx/retrieve/nl.py`

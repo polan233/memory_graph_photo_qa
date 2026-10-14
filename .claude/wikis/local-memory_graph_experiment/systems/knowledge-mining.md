@@ -6,19 +6,54 @@
 
 ## Components
 
-`run_mining`（`mgx/mining/orchestrator.py:26`）顺序：
+`run_mining`（`mgx/mining/orchestrator.py:34`）顺序：
 
 1. `sync_face_units`
-2. `run_full_consolidation`：人脸聚类、VLM 物体文本聚类、文本别名
-3. `run_triple_pattern_mining`（`mgx/mining/triple.py:35`）：Stable → Contextual（per-seed 再 synthesis）→ Evolving → PatternConsolidation。行 `knowledge_type='pattern'`，`knowledge_json.source` 区分来源
-4. `run_baseline_knowledge_mining`（`mgx/mining/knowledge/baseline.py`）：窗口大小 10、重叠 2、三窗合并。行 `knowledge_type='baseline'`
+2. `generate_tags`（`mgx/mining/tagging.py`）：每张照片重写 `context_text_units` 里 `unit_type='alias'` 的行，`alias_kind` 只有 `time`、`location`、`event`
+3. `ensure_context_text_embeddings`：补齐 `context_text_embeddings`，否则合并找不到候选
+4. `run_full_consolidation`：人脸聚类、VLM 物体文本聚类、三类标签合并
+5. `segment_report`（`mgx/mining/segments.py`）：Evolving 自动时段的模式、时段数、可对比段数，写进结果的 `segments`
+6. `run_triple_pattern_mining`（`mgx/mining/triple.py:35`）：Stable → Contextual（per-seed 再 synthesis）→ Evolving → PatternConsolidation。行 `knowledge_type='pattern'`，`knowledge_json.source` 区分来源
+7. `run_baseline_knowledge_mining`（`mgx/mining/knowledge/baseline.py`）：窗口大小 10、重叠 2、三窗合并，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3-max`）。行 `knowledge_type='baseline'`
 
 Pattern agent 走 claude-agent-sdk，环境变量把 Anthropic 兼容接口指到 DeepSeek，本机需要 `claude`。
+
+实验没有人工输入，没有人工别名，也没有叙述。原来处理人工别名的链路改成处理模型字段产出的标签。
+
+### 标签
+
+| `alias_kind` | 输入 | 产出 |
+| --- | --- | --- |
+| `time` | `fuzzy_time` | 按逗号拆成短词，不调模型 |
+| `location` | `environment` + `fuzzy_location` | 1–3 个地点标签 |
+| `event` | `activity` + `caption`（即 `ai_event`），`all_text` 作参考 | 1–3 个事件标签 |
+
+`location` 与 `event` 是同一次文本调用，模型 `MGX_VLM_MODEL`，不传图片，走 `invoke_json_with_backoff`。结果缓存在 `cache/tags/<photo_id>.json`。10 次都失败时这张照片本次只有 `time` 标签，不写缓存，下次挖掘重试。OCR 文字只帮模型认场所和活动，不单独成标签。
+
+合并：同 kind 内 embedding 相似度高于 0.85 的标签作为候选，LLM 确认后写入 `consolidated_entities`。人脸聚类按人脸数从多到少命名「人物#1」「人物#2」……；没有人物别名，读人物的地方都读人脸聚类。
+
+### 计数与维度
+
+`mgx/mining/labels.py` 的 `photo_tags` 把原始标签映射到合并后的规范名，没合并的用原文；`photo_persons` 读人脸聚类。种子、Stable 扫描、`cross_analyze` 都用规范名计数。
+
+- 种子：人脸聚类和 time/location/event 标签是一级种子，物体聚类是二级种子
+- Stable：时间、地点、活动扫描读标签分布，活动聚类对 `event` 标签做 embedding。`cross_analyze` 的 `location_ai_type` 读 `location` 标签，`event` 读 `event` 标签，`person` 读人脸聚类，新增 `fuzzy_time` 读 `time` 标签
+- Evolving：`location_alias` 读 `location` 标签，`ai_event` 读 `event` 标签，新增 `fuzzy_time` 读 `time` 标签
+- `narration` 维度、它的必查项和单照片叙述种子都已去掉
+
+### Evolving 时段
+
+时段不来自标签，`list_time_segments` 返回按 EXIF 自动切出的时段（`auto_segments`），保留原有的年、月、半年、相邻月对比。按 EXIF 时间排序，算相邻照片的间隔并取对数；某个间隔大于前后各 `EVOLVING_SEGMENT_WINDOW`（默认 5）个间隔的对数均值对应间隔的 `EVOLVING_SEGMENT_RATIO`（默认 10）倍时断开。小于 `EVOLVING_SEGMENT_MIN_HOURS`（默认 6）不断开，大于 `EVOLVING_SEGMENT_MAX_HOURS`（默认 168）一定断开。间隔少于 30 个时不做自适应，固定按 48 小时断开。时段名是日期范围加照片最多的高德城市，同名加「#2」。少于 3 张的时段丢弃。
+
+### 图谱滑窗知识
+
+每张照片的文本含时间、地点、`ai_event`、`environment`、`objects`、`all_text`（`ocr:` 行）和三类标签，没有人物别名行和叙述行。
 
 ## Data Flow
 
 ```
 graph.db
+  → 标签写入 context_text_units（cache/tags/）并补 embedding
   → consolidation（改实体表）
   → 四个 pattern agent 追加 akb_knowledge
   → 滑窗 baseline 再追加 akb_knowledge
@@ -32,13 +67,17 @@ graph.db
 ## File Locations
 
 - `mgx/mining/orchestrator.py`
+- `mgx/mining/tagging.py`、`mgx/mining/labels.py`、`mgx/mining/segments.py`
 - `mgx/mining/triple.py`
 - `mgx/mining/knowledge/baseline.py`
 - `mgx/mining/agents/` 下 Stable、Contextual、Evolving、PatternConsolidation
 - `mgx/mining/consolidation/`
-- 测试：`tests/test_mining_orchestration_unit.py`、`tests/test_mining_baseline_unit.py`、`tests/test_mining_consolidation.py`
+- 测试：`tests/test_mining_orchestration_unit.py`、`tests/test_mining_baseline_unit.py`、`tests/test_mining_consolidation.py`、`tests/test_mining_tagging.py`、`tests/test_mining_labels.py`、`tests/test_mining_seeds.py`、`tests/test_mining_segments.py`、`tests/test_stable_tools_tags.py`、`tests/test_evolving_tools_tags.py`
 
 ## Configuration
 
-- `DASHSCOPE_API_KEY`：滑窗知识与部分文本调用
+- `DASHSCOPE_API_KEY`：打标签、滑窗知识与部分文本调用
+- `MGX_VLM_MODEL`（默认 `qwen3.8-max`）：打标签的文本调用
+- `TOPIC_TEXT_MODEL`（默认 `qwen3-max`）：图谱滑窗知识
+- `EVOLVING_SEGMENT_WINDOW=5`、`EVOLVING_SEGMENT_RATIO=10`、`EVOLVING_SEGMENT_MIN_HOURS=6`、`EVOLVING_SEGMENT_MAX_HOURS=168`：自动时段
 - `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL`（默认 `deepseek-v4-pro`）

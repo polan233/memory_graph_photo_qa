@@ -2,28 +2,23 @@
 
 ## Purpose
 
-在已经入库的 run 上生成对照用的 `baseline.db`，不重跑构图。
+在已经跑过图谱 `vlm_semantics` 的 run 上生成对照用的 `baseline.db`，不重跑构图，也不调用视觉模型。
 
 ## Steps
 
 1. 确认 `data/runs/<run_id>/run.db` 里已有 `jpeg_path`、`exif_time`、`address_full`。
-2. 本账号不要用默认的 `qwen-vl-plus`。启动前设置：
-
-```bash
-export INFO_IMAGE_MODEL=qwen3.7-plus
-export INFO_OCR_MODEL=qwen3.7-plus
-```
-
+2. 先跑完流水线的 `vlm_semantics`，让 `cache/vlm/<photo_id>.json` 四次调用的字段都齐。只要有一张照片缺字段，baseline 直接报错并列出照片 id。
 3. `python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1`  
-   只抽一张的七个字段，写入 `photo_info`，并留下 `cache/omniquery_info/<photo_id>.json`。
-4. 去掉 `--info-only` 后才会跑滑窗，写入 `composite_contexts` 和 `akb_knowledge`（`knowledge_type='omniquery'`）。
-5. 再次运行会删掉并重建 `baseline.db`，但保留 info 缓存。改了 prompt 或模型后要删 `cache/omniquery_info/`。
+   把一张照片的 VLM 缓存和 `run.db` 的时间地址写入 `photo_info`。
+4. 去掉 `--info-only` 后才会跑滑窗，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3-max`），写入 `composite_contexts` 和 `akb_knowledge`（`knowledge_type='omniquery'`）。
+5. 再次运行会删掉并重建 `baseline.db`。改了提取 prompt 或模型后，要删的是图谱的 `cache/vlm/`，再重跑 `vlm_semantics`。
 
 ## Files
 
 - `scripts/run_omniquery_baseline.py`
 - `mgx/baseline/runner.py`
 - `mgx/baseline/topic_extractor.py`
+- `mgx/vlm/cache.py`
 
 ## Not this path
 

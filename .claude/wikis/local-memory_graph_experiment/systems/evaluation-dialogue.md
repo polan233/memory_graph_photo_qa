@@ -10,8 +10,9 @@
 
 | 步骤 | memory graph | OmniQuery baseline |
 | --- | --- | --- |
-| 照片记忆提取 | EXIF、高德、人脸、图谱 VLM，写入 `run.db` 与 `graph.db` 节点 | 七次分字段 VLM，写入 `baseline.db` 的 `photo_info` |
-| 知识挖掘 | 巩固、三阶段 pattern、滑窗知识，`knowledge_type` 为 `pattern` 或 `baseline` | 滑窗 composite 与 semantic knowledge，`knowledge_type='omniquery'` |
+| 信息提取 | EXIF、高德、人脸、四次 VLM（`cache/vlm/`），写入 `run.db` 与 `graph.db` 节点 | 不调用模型，读图谱的 `cache/vlm/` 和 `run.db`，写入 `baseline.db` 的 `photo_info` |
+| 图谱构建 | 节点与边 | 无 |
+| 知识挖掘 | 标签、巩固、三阶段 pattern、滑窗知识，`knowledge_type` 为 `pattern` 或 `baseline` | 滑窗 composite 与 semantic knowledge，`knowledge_type='omniquery'` |
 | 检索 | `retrieve_photos_by_nl` 只返回照片，读 `graph.db` | 没有检索函数，也没有对话 |
 
 现有 Flask 页只有 Select、Pipeline、Intermediates、Graph、Knowledge、Retrieve。Retrieve 不生成对话，也不并排展示两种方法。

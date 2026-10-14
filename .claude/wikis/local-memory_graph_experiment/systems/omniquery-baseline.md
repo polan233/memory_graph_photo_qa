@@ -2,23 +2,23 @@
 
 ## Purpose
 
-把 OmniQuery 的分字段照片信息和滑窗两步推理迁进本仓，作为图谱方法的对照。产物是 `data/runs/<run_id>/baseline.db`。不修改 `mgx/mining/knowledge/baseline.py`，不写 `graph.db`。
+把 OmniQuery 的滑窗两步推理迁进本仓，作为图谱方法的对照。阶段是「信息提取 → 知识挖掘」。产物是 `data/runs/<run_id>/baseline.db`。不修改 `mgx/mining/knowledge/baseline.py`，不写 `graph.db`。
 
 ## Components
 
-- `extract_photo_info`（`mgx/baseline/info_extractor.py`）：7 次调用，顺序为 objects、environment、activity、emotion、caption、ocr、fuzzy。无 theme。图像模型 `INFO_IMAGE_MODEL` 默认 `qwen-vl-plus`，OCR `INFO_OCR_MODEL` 默认 `qwen-vl-ocr`。当前 DashScope 账号上 `qwen-vl-plus` 会 404，冒烟时改成 `qwen3.7-plus`
-- `info_to_memory` / `sort_memories`（`mgx/baseline/memories.py`）：`memory_id = str(photo_id)`，时间用 EXIF，地址用高德字段，`people` 与 `note` 为空。无 EXIF 时间的排序键是 `2**62`
+- 信息提取不调用模型：时间与地址从 `run.db` 拷贝，画面语义读图谱的 `cache/vlm/<photo_id>.json`（`mgx/vlm/cache.py`，四次 VLM 的产物，见 [流水线](pipeline.md)）。必须先跑完图谱的 `vlm_semantics`。原来的 `info_extractor.py`、`info_prompts.py` 和 `cache/omniquery_info/` 都已去掉
+- `info_to_memory` / `sort_memories`（`mgx/baseline/memories.py`）：`memory_id = str(photo_id)`，时间用 EXIF，地址用高德字段，`people` 与 `note` 为空。记忆含 `environment`、`objects` 列表、`all_text`、`text_blocks`，没有 `emotion`。无 EXIF 时间的排序键是 `2**62`
 - `iter_windows`（`mgx/baseline/windows.py`）：`for start in range(0, n, step)`。`n=7, window_size=7, step=2` 得到起点 `0,2,4,6`，长度 `7,5,3,1`
 - `extract_topics`（`mgx/baseline/topic_extractor.py`）：先对记忆切窗做 composite context，再对记忆切窗做 semantic knowledge。知识 prompt 只带与该窗 `memory_ids` 相交的 contexts。合并 JSON 键是 `merged_contexts` / `merged_knowledge`。空的 fuzzy 字段从记忆回填，composite 按事件名与日期地点去重
-- `run_omniquery_baseline`（`mgx/baseline/runner.py:30`）：写三张表。`--limit` 只处理 id 最小的前 N 张。每张照片提交一次，并缓存 `cache/omniquery_info/<photo_id>.json`
+- `run_omniquery_baseline`（`mgx/baseline/runner.py:23`）：写三张表。`--limit` 只处理 id 最小的前 N 张。先检查这些照片的 VLM 缓存，只要有一张缺字段就抛 `RuntimeError` 并列出照片 id，这时不动 `baseline.db`，不做部分运行。`photo_info` 列是共享四字段、`objects` 与 `text_blocks`（JSON 数组）、`environment`、`all_text`，加 EXIF、高德、`people`、`note`，没有 `emotion`
 
 默认窗口：`TOPIC_WINDOW_SIZE=7`，`TOPIC_WINDOW_STEP=2`，`ENABLE_MERGE=true`，`MERGE_SIZE=4`，`MERGE_STEP=2`，`MERGE_MAX_ITERATIONS=100`。文本模型 `TOPIC_TEXT_MODEL` 默认 `qwen3-max`。
 
 ## Data Flow
 
 ```
-已有 run.db + JPEG
-  → 7 次 VLM（或命中 omniquery_info 缓存）
+已有 run.db + 图谱的 cache/vlm/
+  → 缓存不全直接报错
   → photo_info
   → 按 EXIF 排序
   → composite 滑窗 + 合并
@@ -36,4 +36,4 @@
 
 ## Configuration
 
-Prompt 正文来自 OmniQuery，已删除 theme 句子和按仓库根加载 `.env` 的逻辑。`PROMPT_LANGUAGE` 默认 `zh`，在 import prompt 模块时绑定。
+滑窗 prompt 正文来自 OmniQuery，已删除 theme 句子和按仓库根加载 `.env` 的逻辑。滑窗 prompt（composite、merge、semantic knowledge）仍读 `PROMPT_LANGUAGE`，默认 `zh`，在 import prompt 模块时绑定。照片信息提取的 prompt 在 `mgx/vlm/prompts.py`，固定中文，不读这个变量。Baseline 不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。

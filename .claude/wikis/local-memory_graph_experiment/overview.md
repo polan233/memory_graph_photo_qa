@@ -6,15 +6,15 @@
 
 一次实验是一个 `run_id`，目录在 `data/runs/<run_id>/`。照片元数据进 `run.db`，记忆图谱进 `graph.db`。OmniQuery baseline 另写 `baseline.db`，不读写 `graph.db`。
 
-图谱方法的流水线是：扫描照片 → EXIF/高德 → JPEG 缓存 → 人脸 → 图谱用 VLM → 构图与边 → 巩固与三阶段 pattern → 图谱自己的滑窗知识（`knowledge_type='baseline'`）。OmniQuery baseline 是另一条线：对已有 run 做分字段 VLM 和滑窗推理，结果只在 `baseline.db`。
+图谱方法的阶段是「信息提取 → 图谱构建 → 知识挖掘」：扫描照片 → EXIF/高德 → JPEG 缓存 → 人脸 → 四次 VLM 写 `cache/vlm/` → 构图与边 → 打标签、巩固与三阶段 pattern → 图谱自己的滑窗知识（`knowledge_type='baseline'`）。OmniQuery baseline 是「信息提取 → 知识挖掘」：不调用视觉模型，时间与地址从 `run.db` 拷贝，画面语义读图谱的 `cache/vlm/`，再做滑窗推理，结果只在 `baseline.db`。所以跑 baseline 前要先跑完图谱的 `vlm_semantics`。
 
 ## Key Systems
 
 - [照片入库](systems/photo-ingest.md)：扫描、manifest、EXIF、高德逆地理、`run.db`
 - [流水线](systems/pipeline.md)：ingest → face → VLM → build → mining，进度写 `progress.json`
 - [记忆图谱](systems/memory-graph.md)：`graph.db` 节点与边；地点边是地址全文向量，不是行政区层级
-- [知识挖掘](systems/knowledge-mining.md)：巩固、Stable/Contextual/Evolving、`knowledge_type='baseline'`
-- [OmniQuery baseline](systems/omniquery-baseline.md)：分字段提取 + 滑窗，写入 `baseline.db`
+- [知识挖掘](systems/knowledge-mining.md)：time/location/event 标签、巩固、Stable/Contextual/Evolving、`knowledge_type='baseline'`
+- [OmniQuery baseline](systems/omniquery-baseline.md)：读图谱 VLM 缓存 + 滑窗，写入 `baseline.db`
 - [检索](systems/retrieval.md)：自然语言检索照片
 - [Web API](systems/web-api.md)：Flask 六页签 UI，默认端口 5050
 - [对照对话与打分](systems/evaluation-dialogue.md)：尚未实现。两条记忆方法接入 RAG 对话，再让用户对同一问题的两份回答打分
@@ -23,7 +23,7 @@
 
 - Python 3.12，conda 环境 `remiassist`
 - Flask 3、SQLite WAL
-- DashScope / OpenAI 兼容接口：图谱 VLM 默认 `qwen3.7-plus`；文本 embedding 走 `embed_texts`
+- DashScope / OpenAI 兼容接口：VLM 默认 `qwen3.8-max`（`MGX_VLM_MODEL`），OCR 默认 `qwen-vl-ocr`（`MGX_OCR_MODEL`）；文本 embedding 走 `embed_texts`
 - InsightFace + onnxruntime 做人脸
 - claude-agent-sdk，经 `ANTHROPIC_*` 转到 DeepSeek，需要本机 `claude` CLI
 - 高德 Web 逆地理：`AMAP_WEB_KEY`，WGS84 转 GCJ-02 后请求 regeo
@@ -61,6 +61,7 @@ memory_graph_experiment/
 - 流水线阶段在调用时解析，测试可以 monkeypatch `mgx.pipeline.runner` 上的函数
 - 图谱挖掘失败不阻断整条 pipeline 的记录方式：baseline 知识挖掘异常被吞掉并写入 `error` 字段；三阶段 pattern 各自 try/except
 - OmniQuery baseline 的 LLM 由调用方注入，测试不打网络
+- 四次提取和打标签的模型调用都走 `invoke_json_with_backoff`：指数退避，最多 10 次，失败的调用不写字段，下次补抽
 
 ## External Dependencies
 
