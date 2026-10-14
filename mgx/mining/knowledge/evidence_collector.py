@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Sequence
 
 from mgx.mining.labels import photo_persons, photo_tags
 from mgx.mining.tagging import TAG_KINDS
+from mgx.photo_io.admin_schema import admin_address_text
 
 
 def collect_evidence(
@@ -40,10 +41,10 @@ def collect_evidence(
     for r in node_rows:
         payload = json.loads(r["payload_json"]) if isinstance(r["payload_json"], str) else (r["payload_json"] or {})
         time_data = payload.get("time", {})
-        addr_data = payload.get("address") or payload.get("location") or {}
+        loc = payload.get("location") or {}
         node_map[r["photo_id"]] = {
             "exif_time": time_data.get("absolute"),
-            "address": addr_data.get("full") or addr_data.get("district"),
+            "address": loc.get("full") or admin_address_text(loc.get("admin") or {}) or None,
             "environment": payload.get("environment") or "",
             "all_text": payload.get("all_text") or "",
         }
