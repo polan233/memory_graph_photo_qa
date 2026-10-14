@@ -13,6 +13,7 @@ from mgx.baseline.merge_prompts import (
 )
 from mgx.baseline.semantic_knowledge_prompts import get_semantic_knowledge_prompt
 from mgx.baseline.windows import iter_windows
+from mgx.concurrency import thread_map
 
 
 def _env_int(name: str, default: int) -> int:
@@ -206,11 +207,12 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
     if not memories:
         return {"composite_contexts": [], "knowledge": []}
 
-    windows = iter_windows(memories, config.window_size, config.step)
+    windows = [window for _, window in iter_windows(memories, config.window_size, config.step)]
 
+    context_replies = thread_map(invoke, [get_composite_context_prompt(window) for window in windows])
     context_windows: Dict[int, List[Dict[str, Any]]] = {}
-    for idx, (_, window) in enumerate(windows, start=1):
-        result = invoke(get_composite_context_prompt(window)).get("json") or {}
+    for idx, (window, reply) in enumerate(zip(windows, context_replies), start=1):
+        result = reply.get("json") or {}
         window_contexts = result.get("composite_contexts") or []
         _backfill_fuzzy(window_contexts, window)
         context_windows[idx] = _stamp_window(window_contexts, idx)
@@ -222,8 +224,8 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
         )
     )
 
-    knowledge_windows: Dict[int, List[Dict[str, Any]]] = {}
-    for idx, (_, window) in enumerate(windows, start=1):
+    knowledge_prompts = []
+    for window in windows:
         window_ids = {m.get("memory_id", "") for m in window}
         window_contexts = []
         for ctx in contexts:
@@ -231,7 +233,10 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
             ids = [ids] if isinstance(ids, str) else ids
             if any(mid in window_ids for mid in ids):
                 window_contexts.append(_omit_internal(ctx))
-        result = invoke(get_semantic_knowledge_prompt(window, window_contexts)).get("json") or {}
+        knowledge_prompts.append(get_semantic_knowledge_prompt(window, window_contexts))
+    knowledge_windows: Dict[int, List[Dict[str, Any]]] = {}
+    for idx, reply in enumerate(thread_map(invoke, knowledge_prompts), start=1):
+        result = reply.get("json") or {}
         knowledge_windows[idx] = _stamp_window(result.get("knowledge") or [], idx)
     knowledge = _merge_window_items(
         knowledge_windows,

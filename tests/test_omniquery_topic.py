@@ -1,3 +1,6 @@
+import threading
+import time
+
 from mgx.baseline.topic_extractor import TopicExtractorConfig, extract_topics
 
 
@@ -7,11 +10,14 @@ def _memories(n=7):
 
 def test_extract_topics_calls_one_composite_window_per_slice():
     prompts = []
+    lock = threading.Lock()
 
     def invoke(prompt):
-        prompts.append(prompt)
-        if len(prompts) <= 4:
-            return {"json": {"composite_contexts": [{"event_name": f"毕业{len(prompts)}", "memory_ids": ["1"]}]}}
+        with lock:
+            prompts.append(prompt)
+            n = len(prompts)
+        if n <= 4:
+            return {"json": {"composite_contexts": [{"event_name": f"毕业{n}", "memory_ids": ["1"]}]}}
         return {"json": {"knowledge": [{"knowledge": "毕业", "memory_ids": ["1"]}]}}
 
     config = TopicExtractorConfig(window_size=7, step=2, enable_merge=False, merge_size=4, merge_step=2, merge_max_iterations=100)
@@ -21,6 +27,25 @@ def test_extract_topics_calls_one_composite_window_per_slice():
     assert isinstance(out["knowledge"], list)
     assert len(out["composite_contexts"]) == 4
     assert len(out["knowledge"]) == 4
+
+
+def test_window_results_keep_window_order_when_calls_finish_out_of_order(monkeypatch):
+    monkeypatch.delenv("MGX_CONCURRENCY", raising=False)
+    memories = _memories(6)
+    for m in memories[::2]:
+        m["caption"] = f"cap{m['memory_id']}"
+
+    def invoke(prompt):
+        w = next(w for w in (1, 3, 5) if f"cap{w}" in prompt)
+        time.sleep(0.05 * (5 - w))
+        if "<composite_contexts>" in prompt:
+            return {"json": {"knowledge": [{"knowledge": f"k{w}", "memory_ids": [str(w)]}]}}
+        return {"json": {"composite_contexts": [{"event_name": f"e{w}", "memory_ids": [str(w)]}]}}
+
+    config = TopicExtractorConfig(window_size=2, step=2, enable_merge=False)
+    out = extract_topics(memories, invoke=invoke, config=config)
+    assert [(c["event_name"], c["_window_index"]) for c in out["composite_contexts"]] == [("e1", 1), ("e3", 2), ("e5", 3)]
+    assert [(k["knowledge"], k["_window_index"]) for k in out["knowledge"]] == [("k1", 1), ("k3", 2), ("k5", 3)]
 
 
 def test_merge_replaces_group_only_when_can_merge_and_fewer_items():
