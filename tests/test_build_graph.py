@@ -36,8 +36,8 @@ def _write_vlm(run_id, tmp_path, photo_id, **fields):
 
 def test_build_graph_for_run_creates_object_edge_without_sam(tmp_path, monkeypatch):
     run_id = _setup_run(tmp_path, monkeypatch)
-    _write_vlm(run_id, tmp_path, 1, caption="喝咖啡", objects=["咖啡杯", "背包"])
-    _write_vlm(run_id, tmp_path, 2, caption="街景", objects=["咖啡杯"])
+    _write_vlm(run_id, tmp_path, 1, caption="喝咖啡", objects=["咖啡杯", "背包"], environment="室内咖啡馆", all_text="拿铁")
+    _write_vlm(run_id, tmp_path, 2, caption="街景", objects=["咖啡杯"], environment="室内咖啡馆")
     conn = connect_run_db(run_dir(run_id, data_root=tmp_path) / "run.db")
     insert_faces(conn, 1, [{"bbox": [0, 0, 4, 4], "score": 0.9, "landmarks": None, "embedding": [1.0, 0.0]}])
     insert_faces(conn, 2, [{"bbox": [1, 1, 5, 5], "score": 0.9, "landmarks": None, "embedding": [1.0, 0.0]}])
@@ -52,6 +52,10 @@ def test_build_graph_for_run_creates_object_edge_without_sam(tmp_path, monkeypat
     graph = sqlite3.connect(out["db_path"])
     payloads = [json.loads(r[0]) for r in graph.execute("SELECT payload_json FROM nodes ORDER BY photo_id")]
     assert payloads[0]["objects"] == ["咖啡杯", "背包"]
+    assert out["environment_edge_count"] == 1
+    assert payloads[0]["environment"] == "室内咖啡馆"
+    assert payloads[0]["all_text"] == "拿铁" and payloads[1]["all_text"] == ""
+    assert payloads[0]["text_blocks"] == []
     assert all("sam_slices" not in p and "photo_embedding" not in p for p in payloads)
     assert all("embedding" not in f for p in payloads for f in p["people"]["faces"])
     unit_types = {r[0] for r in graph.execute("SELECT DISTINCT unit_type FROM context_text_units")}

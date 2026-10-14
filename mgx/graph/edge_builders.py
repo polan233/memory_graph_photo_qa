@@ -133,14 +133,15 @@ def build_ai_semantic_edges(
     right: ExplorerNode,
     text_cache: Dict[str, List[float]],
 ) -> None:
-    for field, table, factor in (
-        ("ai_time", "ai_time_edge", 0.5),
-        ("ai_location", "ai_location_edge", 0.5),
-        ("ai_event", "ai_event_edge", 1.0),
+    for field, table in (
+        ("ai_time", "ai_time_edge"),
+        ("ai_location", "ai_location_edge"),
+        ("ai_event", "ai_event_edge"),
+        ("environment", "environment_edge"),
     ):
         l_text, r_text = str(left.payload.get(field) or ""), str(right.payload.get(field) or "")
         if normalize_text(l_text) and normalize_text(r_text):
-            insert_edge(conn, table, left.node_id, right.node_id, text_similarity(l_text, r_text, text_cache) * factor)
+            insert_edge(conn, table, left.node_id, right.node_id, text_similarity(l_text, r_text, text_cache))
 
 
 def build_object_edges(
@@ -164,7 +165,7 @@ def warmup_text_embeddings(nodes: Sequence[ExplorerNode], text_cache: Dict[str, 
     for node in nodes:
         payload = node.payload
         texts.append(str((payload.get("location") or {}).get("full") or ""))
-        texts.extend(str(payload.get(f) or "") for f in ("ai_time", "ai_location", "ai_event"))
+        texts.extend(str(payload.get(f) or "") for f in ("ai_time", "ai_location", "ai_event", "environment"))
         texts.extend(payload.get("objects") or [])
     ensure_text_embeddings(texts, text_cache)
 

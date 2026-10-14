@@ -21,6 +21,7 @@ EDGE_TABLES = (
     "ai_time_edge",
     "ai_location_edge",
     "ai_event_edge",
+    "environment_edge",
     "object_edge",
 )
 

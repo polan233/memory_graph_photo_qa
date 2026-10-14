@@ -6,30 +6,21 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from mgx.config import CACHE_ROOT_PATH, DATA_ROOT
+from mgx.config import DATA_ROOT
 from mgx.graph.common import compose_ai_event, parse_ymd
 from mgx.graph.context_units import refresh_context_text_units_for_nodes
 from mgx.graph.edge_builders import build_edges, edge_count, table_edge_count
 from mgx.graph.schema import EDGE_TABLES, ExplorerNode, connect_graph_db
 from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import run_dir
+from mgx.vlm.cache import load_vlm, vlm_cache_dir
 
 # Vectors are used for edge building only and never persisted in node payloads.
 _EMBEDDING_KEYS = ("embedding", "photo_embedding")
 
 
-def _vlm_cache_dir(run_id: str, data_root: Path) -> Path:
-    base = CACHE_ROOT_PATH / run_id if CACHE_ROOT_PATH else run_dir(run_id, data_root=data_root)
-    return base / "cache" / "vlm"
-
-
 def _load_json_list(raw: str | None) -> list:
     return json.loads(raw) if raw else []
-
-
-def _load_vlm(vlm_dir: Path, photo_id: int) -> Dict[str, Any]:
-    path = vlm_dir / f"{photo_id}.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
 def _face_payload(row) -> Dict[str, Any]:
@@ -54,7 +45,7 @@ def build_graph_for_run(run_id: str, *, data_root: Path | None = None) -> Dict[s
     base = run_dir(run_id, data_root=root)
     graph_path = base / "graph.db"
     graph_path.unlink(missing_ok=True)
-    vlm_dir = _vlm_cache_dir(run_id, root)
+    vlm_dir = vlm_cache_dir(run_id, root)
 
     run_conn = connect_run_db(base / "run.db")
     photos = run_conn.execute("SELECT * FROM photos ORDER BY id").fetchall()
@@ -69,7 +60,7 @@ def build_graph_for_run(run_id: str, *, data_root: Path | None = None) -> Dict[s
     nodes: List[ExplorerNode] = []
     for row in photos:
         photo_id = int(row["id"])
-        sem = _load_vlm(vlm_dir, photo_id)
+        sem = load_vlm(vlm_dir, photo_id)
         year, month, day = parse_ymd(row["exif_time"])
         admin = {}
         raw_admin = row["address_admin_json"] if "address_admin_json" in row.keys() else None
@@ -100,6 +91,9 @@ def build_graph_for_run(run_id: str, *, data_root: Path | None = None) -> Dict[s
             "ai_location": sem.get("fuzzy_location", ""),
             "ai_event": compose_ai_event(sem.get("caption"), sem.get("activity")),
             "objects": sem.get("objects", []),
+            "environment": sem.get("environment", ""),
+            "text_blocks": sem.get("text_blocks", []),
+            "all_text": sem.get("all_text", ""),
         }
         cur = graph.execute(
             "INSERT INTO nodes (photo_id, type, payload_json) VALUES (?, 'memory', ?)",
