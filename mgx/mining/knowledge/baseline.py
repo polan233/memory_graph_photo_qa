@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from mgx.concurrency import thread_map
 from mgx.graph.common import embed_texts
 from mgx.llm import invoke_engine_json
 from mgx.llm import QwenEngine
@@ -161,11 +162,12 @@ def _photo_id_to_text(graph_conn, photo_id: int) -> str:
     return "\n".join(lines)
 
 
-def _extract_window_knowledge(window_photos: list[int], graph_conn) -> list[dict]:
+def _window_text(window_photos: list[int], graph_conn) -> str:
+    return "\n\n---\n\n".join(_photo_id_to_text(graph_conn, pid) for pid in window_photos)
+
+
+def _extract_window_knowledge(window_text: str) -> list[dict]:
     """Call LLM to extract knowledge from a single window."""
-    window_text = "\n\n---\n\n".join(
-        _photo_id_to_text(graph_conn, pid) for pid in window_photos
-    )
     prompt = _SINGLE_WINDOW_PROMPT + f"\n\n{window_text}"
 
     engine = QwenEngine(model_name=_text_model())
@@ -185,57 +187,57 @@ def _extract_window_knowledge(window_photos: list[int], graph_conn) -> list[dict
     raise RuntimeError(f"Failed after {_MAX_RETRIES} retries: {last_error}")
 
 
+def _window_knowledge_or_none(window_text: str) -> list[dict] | None:
+    try:
+        return _extract_window_knowledge(window_text)
+    except Exception:
+        return None
+
+
+def _merge_group(group: list[list[dict]]) -> list[dict]:
+    if len(group) == 1:
+        return group[0]
+
+    window_texts = []
+    for j, kg in enumerate(group):
+        window_texts.append(
+            f"Window {j+1}:\n" +
+            "\n".join(
+                f"- [{k.get('knowledge_title','')}] {k.get('knowledge','')} (photo_ids: {k.get('photo_ids', [])})"
+                for k in kg
+            )
+        )
+
+    prompt = _MERGE_PROMPT.format(
+        window_1_knowledge=window_texts[0],
+        window_2_knowledge=window_texts[1] if len(window_texts) > 1 else "N/A",
+        window_3_knowledge=window_texts[2] if len(window_texts) > 2 else "N/A",
+    )
+
+    engine = QwenEngine(model_name=_text_model())
+    for attempt in range(_MAX_RETRIES):
+        try:
+            result = invoke_engine_json(engine, prompt, max_retries=1, output_language="zh")
+            data = result.get("json") or {}
+            merged_items = data.get("merged_knowledge") or []
+            if not isinstance(merged_items, list):
+                raise ValueError("merged_knowledge must be a list")
+            return merged_items
+        except Exception:
+            if attempt < _MAX_RETRIES - 1:
+                time.sleep(_RETRY_DELAYS[attempt])
+    # 合并失败 — fallback 直接保留原始 knowledge
+    return [item for kg in group for item in kg]
+
+
 def _merge_window_knowledge(knowledge_groups: list[list[dict]]) -> list[dict]:
-    """Merge knowledge from 3 consecutive windows."""
+    """Merge knowledge from 3 consecutive windows; groups are independent and merged concurrently."""
     if not knowledge_groups:
         return []
     if len(knowledge_groups) == 1:
         return knowledge_groups[0]
-
-    merged = []
-    for i in range(0, len(knowledge_groups), _MERGE_WINDOWS):
-        group = knowledge_groups[i:i + _MERGE_WINDOWS]
-        if len(group) == 1:
-            merged.extend(group[0])
-            continue
-
-        window_texts = []
-        for j, kg in enumerate(group):
-            window_texts.append(
-                f"Window {j+1}:\n" +
-                "\n".join(
-                    f"- [{k.get('knowledge_title','')}] {k.get('knowledge','')} (photo_ids: {k.get('photo_ids', [])})"
-                    for k in kg
-                )
-            )
-
-        prompt = _MERGE_PROMPT.format(
-            window_1_knowledge=window_texts[0],
-            window_2_knowledge=window_texts[1] if len(window_texts) > 1 else "N/A",
-            window_3_knowledge=window_texts[2] if len(window_texts) > 2 else "N/A",
-        )
-
-        engine = QwenEngine(model_name=_text_model())
-        last_error = None
-        for attempt in range(_MAX_RETRIES):
-            try:
-                result = invoke_engine_json(engine, prompt, max_retries=1, output_language="zh")
-                data = result.get("json") or {}
-                merged_items = data.get("merged_knowledge") or []
-                if not isinstance(merged_items, list):
-                    raise ValueError("merged_knowledge must be a list")
-                merged.extend(merged_items)
-                break
-            except Exception as e:
-                last_error = e
-                if attempt < _MAX_RETRIES - 1:
-                    time.sleep(_RETRY_DELAYS[attempt])
-        else:
-            # 合并失败 — fallback 直接保留原始 knowledge
-            for kg in group:
-                merged.extend(kg)
-
-    return merged
+    groups = [knowledge_groups[i:i + _MERGE_WINDOWS] for i in range(0, len(knowledge_groups), _MERGE_WINDOWS)]
+    return [item for merged in thread_map(_merge_group, groups) for item in merged]
 
 
 def run_baseline_knowledge_mining(
@@ -277,11 +279,13 @@ def run_baseline_knowledge_mining(
         if start + _WINDOW_SIZE >= total:
             break
 
-    # 3. 每窗口 LLM 提取
+    # 3. 每窗口 LLM 提取（并发调用；读库与写库都在当前线程）
+    window_texts = [_window_text(window, graph_conn) for window in windows]
     all_window_knowledge: list[list[dict]] = []
-    for i, window in enumerate(windows):
+    for i, kg in enumerate(thread_map(_window_knowledge_or_none, window_texts)):
+        if kg is None:
+            continue
         try:
-            kg = _extract_window_knowledge(window, graph_conn)
             all_window_knowledge.append(kg)
             # 存储单窗口 knowledge
             for item in kg:
