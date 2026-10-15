@@ -13,8 +13,8 @@ KYOTO = canonical_admin(
      "province": "Kyoto", "city": "Kyōto Shi", "district": "Arashiyama"},
     "reverse_geocode",
 )
-KYOTO_ZH = {"country": "日本", "province": "京都府", "city": "京都市", "district": "岚山"}
-KYOTO_KEY = "v1|Japan|Kyoto|Kyōto Shi|Arashiyama"
+KYOTO_ZH = {"country": "日本", "province": "京都府", "city": "京都市", "district": "岚山", "township": ""}
+KYOTO_KEY = "v2|Japan|Kyoto|Kyōto Shi|Arashiyama|"
 
 
 class Stub:
@@ -40,7 +40,7 @@ def test_translates_names_and_keeps_romanized():
     out = localize_admin(KYOTO, invoke=stub)
     assert {k: out[k] for k in KYOTO_ZH} == KYOTO_ZH
     assert out["formatted_address"] == "日本京都府京都市岚山"
-    assert out["name_en"] == {"country": "Japan", "province": "Kyoto", "city": "Kyōto Shi", "district": "Arashiyama"}
+    assert out["name_en"] == {"country": "Japan", "province": "Kyoto", "city": "Kyōto Shi", "district": "Arashiyama", "township": ""}
     assert out["source"] == "reverse_geocode"
     assert len(stub.prompts) == 1 and "Kyōto Shi" in stub.prompts[0]
 
@@ -69,10 +69,26 @@ def test_corrupt_cache_is_rewritten(cache_file):
 
 
 def test_formatted_address_skips_repeated_level():
-    tokyo = canonical_admin({"country": "Japan", "province": "Tokyo", "city": "Tokyo", "district": "Bunkyō-ku"}, "reverse_geocode")
-    out = localize_admin(tokyo, invoke=Stub({"country": "日本", "province": "东京都", "city": "东京都", "district": "文京区"}))
-    assert out["formatted_address"] == "日本东京都文京区"
-    assert (out["province"], out["city"]) == ("东京都", "东京都")
+    sg = canonical_admin({"country": "Singapore", "city": "Singapore", "district": "Bukit Timah"}, "reverse_geocode")
+    out = localize_admin(sg, invoke=Stub({"country": "新加坡", "province": "新加坡", "city": "新加坡", "district": "武吉知马", "township": ""}))
+    assert out["formatted_address"] == "新加坡武吉知马"
+
+
+def test_level_named_like_parent_reuses_parent_translation():
+    tokyo = canonical_admin(
+        {"country": "Japan", "province": "Tokyo", "city": "Tokyo", "district": "Bunkyō-ku", "township": "Yushima"},
+        "reverse_geocode",
+    )
+    out = localize_admin(tokyo, invoke=Stub(
+        {"country": "日本", "province": "东京都", "city": "东京", "district": "文京区", "township": "汤岛"}
+    ))
+    assert (out["province"], out["city"], out["formatted_address"]) == ("东京都", "东京都", "日本东京都文京区汤岛")
+
+
+def test_prompt_keeps_each_name_on_its_level():
+    stub = Stub(KYOTO_ZH)
+    localize_admin(KYOTO, invoke=stub)
+    assert "直辖市" not in stub.prompts[0] and "东京" not in stub.prompts[0]
 
 
 def test_cache_used_without_api_key(monkeypatch):
@@ -84,9 +100,10 @@ def test_cache_used_without_api_key(monkeypatch):
 @pytest.mark.parametrize("reply", [
     None,
     ["日本"],
-    {"country": "日本", "province": "京都府", "city": "京都市"},
+    {"country": "日本", "province": "京都府", "city": "京都市", "district": "岚山"},
     {**KYOTO_ZH, "district": ""},
     {**KYOTO_ZH, "city": "  "},
+    {**KYOTO_ZH, "township": "嵯峨"},
 ])
 def test_failed_reply_leaves_admin_and_cache_untouched(cache_file, reply):
     assert localize_admin(KYOTO, invoke=Stub(reply)) == KYOTO
@@ -95,7 +112,7 @@ def test_failed_reply_leaves_admin_and_cache_untouched(cache_file, reply):
 
 def test_reply_filling_empty_input_level_is_failure(cache_file):
     no_district = canonical_admin({"country": "Japan", "province": "Osaka", "city": "Ōsaka Shi"}, "reverse_geocode")
-    assert localize_admin(no_district, invoke=Stub({"country": "日本", "province": "大阪府", "city": "大阪市", "district": "北区"})) == no_district
+    assert localize_admin(no_district, invoke=Stub({"country": "日本", "province": "大阪府", "city": "大阪市", "district": "北区", "township": ""})) == no_district
     assert not cache_file.exists()
 
 
@@ -130,7 +147,7 @@ def test_concurrent_same_tuple(cache_file):
 def test_model_call_outside_lock(cache_file):
     barrier = threading.Barrier(2, timeout=5)
     osaka = canonical_admin({"country": "Japan", "province": "Osaka", "city": "Ōsaka Shi"}, "reverse_geocode")
-    osaka_zh = {"country": "日本", "province": "大阪府", "city": "大阪市", "district": ""}
+    osaka_zh = {"country": "日本", "province": "大阪府", "city": "大阪市", "district": "", "township": ""}
 
     def invoke_for(reply):
         def invoke(prompt):
@@ -145,5 +162,5 @@ def test_model_call_outside_lock(cache_file):
     ])
     assert (results["kyoto"]["city"], results["osaka"]["city"]) == ("京都市", "大阪市")
     assert set(json.loads(cache_file.read_text(encoding="utf-8"))) == {
-        KYOTO_KEY, "v1|Japan|Osaka|Ōsaka Shi|",
+        KYOTO_KEY, "v2|Japan|Osaka|Ōsaka Shi||",
     }

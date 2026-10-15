@@ -15,26 +15,27 @@ from mgx.photo_io.admin_schema import NAME_EN_KEYS as NAME_LEVELS
 logger = logging.getLogger(__name__)
 
 # Bump when GEO_PROMPT or the offline level mapping in `geocode.offline_regeo` changes; old cache keys then miss.
-GEO_NAMES_VERSION = 1
+GEO_NAMES_VERSION = 2
 
-GEO_PROMPT = """<task>把一个境外地址的各级行政区名翻译成常用的简体中文名，并放到约定的层级上。</task>
+GEO_PROMPT = """<task>把一个境外地址的各级行政区名翻译成常用的简体中文名。</task>
 
 <input>
 country：{country}
 province：{province}
 city：{city}
 district：{district}
+township：{township}
 </input>
 
 <rules>
 - 使用标准中文译名，如 Japan → 日本，Kyoto → 京都府，Kyōto Shi → 京都市
-- 层级按高德直辖市的写法：province 是首都或直辖市级一级行政区、city 是它下面的区时，city 填一级行政区名，district 填该区（如 Tokyo / Shibuya-ku → 东京都 / 东京都 / 涩谷区）；其他情况保持原层级
+- 每个名字留在原来的字段上，不要调整层级
 - 空字段保持为空，不要补全
 </rules>
 
 <output_format>
 只返回一个 JSON 对象，不要解释：
-{{"country": "...", "province": "...", "city": "...", "district": "..."}}
+{{"country": "...", "province": "...", "city": "...", "district": "...", "township": "..."}}
 </output_format>
 """
 
@@ -86,6 +87,10 @@ def _translate(names: tuple[str, ...], invoke: Invoke) -> dict | None:
     if not _valid_reply(data, names):
         return None
     zh = {k: data[k].strip() for k in NAME_LEVELS}
+    # One romanized name on two levels (ward-shifted Tokyo/Tokyo) must translate identically across tuples.
+    for i in range(1, len(NAME_LEVELS)):
+        if names[i] and names[i] == names[i - 1]:
+            zh[NAME_LEVELS[i]] = zh[NAME_LEVELS[i - 1]]
     with _LOCK:
         cache = _read_cache(path) | {key: zh}
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,7 +110,7 @@ def _formatted(zh: dict) -> str:
 
 
 def localize_admin(admin: dict, *, invoke: Invoke = default_invoke) -> dict:
-    """Chinese country..district with the romanized originals in `name_en`; unchanged when not offline or untranslated."""
+    """Chinese country..township with the romanized originals in `name_en`; unchanged when not offline or untranslated."""
     if admin.get("source") != "reverse_geocode":
         return admin
     names = tuple(str(admin.get(k) or "") for k in NAME_LEVELS)

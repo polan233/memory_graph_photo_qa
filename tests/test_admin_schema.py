@@ -33,7 +33,7 @@ def test_province_from_city_when_empty():
 
 
 def test_name_en_survives_canonicalization():
-    name_en = {"country": "Japan", "province": "Kyoto", "city": "Kyōto Shi", "district": "Arashiyama"}
+    name_en = {"country": "Japan", "province": "Kyoto", "city": "Kyōto Shi", "district": "Arashiyama", "township": ""}
     admin = canonical_admin({"province": "京都府", "name_en": {**name_en, "foo": "bar"}}, "reverse_geocode")
     assert admin["name_en"] == name_en
     assert "name_en" not in canonical_admin({"province": "上海市"}, "amap")
@@ -56,10 +56,10 @@ def test_offline_levels(monkeypatch):
     )
 
 
-def test_offline_without_county_uses_place_as_city(monkeypatch):
-    monkeypatch.setattr(geocode.rg, "search", lambda coords: [{"city": "Monaco", "state": "", "county": "", "country": "Monaco"}])
-    admin = canonical_admin(geocode.offline_regeo(43.7, 7.4), "reverse_geocode")
-    assert (admin["province"], admin["city"], admin["district"]) == ("Monaco", "Monaco", "")
+def test_offline_without_county_leaves_city_empty(monkeypatch):
+    monkeypatch.setattr(geocode.rg, "search", lambda coords: [{"city": "Nice", "state": "Provence", "county": "", "country": "France"}])
+    admin = canonical_admin(geocode.offline_regeo(43.7, 7.3), "reverse_geocode")
+    assert (admin["province"], admin["city"], admin["district"]) == ("Provence", "", "Nice")
 
 
 def test_address_text_formatted_or_joined_levels():

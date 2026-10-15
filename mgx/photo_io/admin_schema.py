@@ -11,13 +11,14 @@ Levels, coarse to fine:
 The other `ADMIN_KEYS` are detail fields; `source` names the geocoder. Names are Simplified Chinese
 (offline names are localized by `mgx.photo_io.geo_names`; romanized when that fails).
 Optional nested field:
-  name_en   {country, province, city, district}: original romanized names from the offline source
+  name_en   {country, province, city, district, township}: original romanized names from the offline source
 
 Per-source mapping (`source` is `amap` | `reverse_geocode`):
   amap             native addressComponent (province/city/district/adcode/township/towncode/street/building/aoi/poi)
-  reverse_geocode  state -> province, county -> city, city (nearest populated place) -> district when county
-                   exists else city; Tokyo special wards (county `*-ku`) -> city = state, district = ward;
-                   no codes, township, street or place
+  reverse_geocode  country -> country, state -> province, county -> city, city -> district; empty stays empty.
+                   Only special case: a Japanese ward county (`-ku` / ` Ku`) shifts down one level, city = state,
+                   district = ward, township = city. No codes, street or place. The finest level is the nearest
+                   populated place and the parent levels follow that place, so levels are approximate
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ ADMIN_KEYS = (
     "business_area", "poi_name", "aoi_name", "aoi_id",
 )
 ADMIN_LEVELS = ("country", "province", "city", "district", "township", "street", "place")
-NAME_EN_KEYS = ("country", "province", "city", "district")
+NAME_EN_KEYS = ("country", "province", "city", "district", "township")
 PLACE_KEYS = ("building", "aoi_name", "poi_name")
 
 

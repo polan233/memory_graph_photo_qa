@@ -25,17 +25,14 @@ def offline_regeo(lat: float, lon: float) -> dict | None:
         return None
     hit = results[0]
     city, state, county, country = (hit.get(k) or "" for k in ("city", "state", "county", "country"))
-    # Tokyo's special wards sit in `county`; align them like Amap municipalities (东京都/东京都/文京区).
-    if state.lower() == "tokyo" and _WARD_RE.search(county):
-        city_level, district = state, county
-    else:
-        city_level, district = county or city, city if county else ""
+    levels = (state, county, city, "")
+    # Japanese wards (Bunkyō-ku, Chūō Ku) sit in `county`; shift one level down so wards of one prefecture share a city.
+    if _WARD_RE.search(county):
+        levels = (state, state, county, city)
     return {
         "formatted_address": ", ".join(p for p in (county, state, city, country) if p),
         "country": country,
-        "province": state,
-        "city": city_level,
-        "district": district,
+        **dict(zip(("province", "city", "district", "township"), levels)),
     }
 
 
