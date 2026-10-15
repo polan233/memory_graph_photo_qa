@@ -15,7 +15,7 @@ from mgx.photo_io.admin_schema import NAME_EN_KEYS as NAME_LEVELS
 logger = logging.getLogger(__name__)
 
 # Bump when GEO_PROMPT or the offline level mapping in `geocode.offline_regeo` changes; old cache keys then miss.
-GEO_NAMES_VERSION = 2
+GEO_NAMES_VERSION = 3
 
 GEO_PROMPT = """<task>把一个境外地址的各级行政区名翻译成常用的简体中文名。</task>
 
@@ -87,7 +87,7 @@ def _translate(names: tuple[str, ...], invoke: Invoke) -> dict | None:
     if not _valid_reply(data, names):
         return None
     zh = {k: data[k].strip() for k in NAME_LEVELS}
-    # One romanized name on two levels (ward-shifted Tokyo/Tokyo) must translate identically across tuples.
+    # One romanized name on two levels (Tokyo/Tokyo) must translate identically across tuples.
     for i in range(1, len(NAME_LEVELS)):
         if names[i] and names[i] == names[i - 1]:
             zh[NAME_LEVELS[i]] = zh[NAME_LEVELS[i - 1]]

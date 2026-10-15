@@ -15,10 +15,11 @@ Optional nested field:
 
 Per-source mapping (`source` is `amap` | `reverse_geocode`):
   amap             native addressComponent (province/city/district/adcode/township/towncode/street/building/aoi/poi)
-  reverse_geocode  country -> country, state -> province, county -> city, city -> district; empty stays empty.
-                   Only special case: a Japanese ward county (`-ku` / ` Ku`) shifts down one level, city = state,
-                   district = ward, township = city. No codes, street or place. The finest level is the nearest
-                   populated place and the parent levels follow that place, so levels are approximate
+  reverse_geocode  country -> country, state -> province, county -> city, district empty, city (nearest
+                   populated place) -> township; empty stays empty. Only special case, the 直辖市 analogue: when
+                   state is Tokyo, city = state and district = county (23 wards and Tokyo-to cities), like Amap
+                   上海市/上海市/黄浦区. So district is always an administrative ward and township the nearest
+                   locality. No codes, street or place. Parent levels follow the nearest place, so they are approximate
 """
 
 from __future__ import annotations

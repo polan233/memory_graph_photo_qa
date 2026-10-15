@@ -13,8 +13,11 @@ from mgx.photo_io.exif_meta import extract_photo_metadata
 from mgx.photo_io.geocode import reverse_geocode_wgs84
 
 KYOTO = (35.0167, 135.7085)
-YUSHIMA = {"city": "Yushima", "state": "Tokyo", "county": "Bunkyō-ku", "country": "Japan"}
+KORAKU = {"city": "Kōraku", "state": "Tokyo", "county": "Bunkyō-ku", "country": "Japan"}
 SHIBUYA = {"city": "Shibuya", "state": "Tokyo", "county": "Shibuya-ku", "country": "Japan"}
+HACHIOJI = {"city": "Hachiōji", "state": "Tokyo", "county": "Hachiōji Shi", "country": "Japan"}
+UMEDA = {"city": "Umeda", "state": "Osaka", "county": "Osaka-shi", "country": "Japan"}
+ARASHIYAMA = {"city": "Arashiyama", "state": "Kyoto", "county": "Kyōto Shi", "country": "Japan"}
 
 
 @pytest.fixture(autouse=True)
@@ -58,26 +61,29 @@ def test_offline_used_when_amap_misses(no_amap):
     assert admin["country"] == "Japan"
     assert admin["province"] == "Kyoto"
     assert admin["city"] == "Kyōto Shi"
-    assert admin["district"] == "Arashiyama"
+    assert (admin["district"], admin["township"]) == ("", "Arashiyama")
     assert admin["formatted_address"] == "Kyōto Shi, Kyoto, Arashiyama, Japan"
 
 
 def test_offline_localized_to_chinese(no_amap, monkeypatch):
-    _model_reply(monkeypatch, {"country": "日本", "province": "京都府", "city": "京都市", "district": "岚山", "township": ""})
+    _model_reply(monkeypatch, {"country": "日本", "province": "京都府", "city": "京都市", "district": "", "township": "岚山"})
     admin = reverse_geocode_wgs84(*KYOTO)
     assert set(admin) == set(ADMIN_KEYS) | {"source", "name_en"}
-    assert (admin["country"], admin["province"], admin["city"], admin["district"]) == ("日本", "京都府", "京都市", "岚山")
+    levels = tuple(admin[k] for k in ("country", "province", "city", "district", "township"))
+    assert levels == ("日本", "京都府", "京都市", "", "岚山")
     assert admin["formatted_address"] == "日本京都府京都市岚山"
     assert admin["name_en"]["city"] == "Kyōto Shi" and admin["source"] == "reverse_geocode"
 
 
 @pytest.mark.parametrize("hit, levels", [
-    ({"city": "Arashiyama", "state": "Kyoto", "county": "Kyōto Shi", "country": "Japan"},
-     ("Japan", "Kyoto", "Kyōto Shi", "Arashiyama", "")),
-    (YUSHIMA, ("Japan", "Tokyo", "Tokyo", "Bunkyō-ku", "Yushima")),
-    ({**YUSHIMA, "county": "Chūō Ku"}, ("Japan", "Tokyo", "Tokyo", "Chūō Ku", "Yushima")),
-    ({**YUSHIMA, "county": "Minato-Ku"}, ("Japan", "Tokyo", "Tokyo", "Minato-Ku", "Yushima")),
-    ({"city": "Monaco", "state": "", "county": "", "country": "Monaco"}, ("Monaco", "", "", "Monaco", "")),
+    (KORAKU, ("Japan", "Tokyo", "Tokyo", "Bunkyō-ku", "Kōraku")),
+    (HACHIOJI, ("Japan", "Tokyo", "Tokyo", "Hachiōji Shi", "Hachiōji")),
+    (UMEDA, ("Japan", "Osaka", "Osaka-shi", "", "Umeda")),
+    (ARASHIYAMA, ("Japan", "Kyoto", "Kyōto Shi", "", "Arashiyama")),
+    ({"city": "Manhattan", "state": "New York", "county": "New York County", "country": "United States"},
+     ("United States", "New York", "New York County", "", "Manhattan")),
+    ({"city": "Paris", "state": "Île-de-France", "county": None, "country": "France"},
+     ("France", "Île-de-France", "", "", "Paris")),
 ])
 def test_offline_levels(monkeypatch, hit, levels):
     _offline_hit(monkeypatch, hit)
@@ -86,24 +92,27 @@ def test_offline_levels(monkeypatch, hit, levels):
 
 
 def test_tokyo_ward_localized_with_township(no_amap, monkeypatch):
-    _offline_hit(monkeypatch, YUSHIMA)
-    _model_reply(monkeypatch, {"country": "日本", "province": "东京都", "city": "东京都", "district": "文京区", "township": "汤岛"})
+    _offline_hit(monkeypatch, KORAKU)
+    _model_reply(monkeypatch, {"country": "日本", "province": "东京都", "city": "东京都", "district": "文京区", "township": "后乐"})
     admin = reverse_geocode_wgs84(35.7, 139.77)
-    assert (admin["city"], admin["district"], admin["township"]) == ("东京都", "文京区", "汤岛")
-    assert admin["formatted_address"] == "日本东京都文京区汤岛"
+    assert (admin["city"], admin["district"], admin["township"]) == ("东京都", "文京区", "后乐")
+    assert admin["formatted_address"] == "日本东京都文京区后乐"
     assert admin["name_en"] == {
-        "country": "Japan", "province": "Tokyo", "city": "Tokyo", "district": "Bunkyō-ku", "township": "Yushima",
+        "country": "Japan", "province": "Tokyo", "city": "Tokyo", "district": "Bunkyō-ku", "township": "Kōraku",
     }
 
 
-@pytest.mark.parametrize("other, expected", [
-    (SHIBUYA, (0.70, "city")),
-    ({**YUSHIMA, "city": "Hongō"}, (0.85, "district")),
-    (YUSHIMA, (0.90, "township")),
+@pytest.mark.parametrize("left, right, expected", [
+    (KORAKU, SHIBUYA, (0.70, "city")),
+    (KORAKU, HACHIOJI, (0.70, "city")),
+    (KORAKU, {**KORAKU, "city": "Yushima"}, (0.85, "district")),
+    (KORAKU, KORAKU, (0.90, "township")),
+    (ARASHIYAMA, ARASHIYAMA, (0.90, "township")),
+    (UMEDA, {**UMEDA, "city": "Namba"}, (0.70, "city")),
 ])
-def test_tokyo_ward_similarity(no_amap, monkeypatch, other, expected):
+def test_offline_similarity(no_amap, monkeypatch, left, right, expected):
     admins = []
-    for hit in (YUSHIMA, other):
+    for hit in (left, right):
         _offline_hit(monkeypatch, hit)
         admins.append(reverse_geocode_wgs84(35.7, 139.7))
     out = admin_similarity(*admins)

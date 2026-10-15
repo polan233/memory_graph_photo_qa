@@ -74,6 +74,13 @@ def _same_township(a: AdminLevels, b: AdminLevels) -> bool:
     return bool(a.township and b.township and a.township == b.township)
 
 
+_CODES = {"district": "adcode", "township": "towncode"}
+
+
+def _blank(a: AdminLevels, level: str) -> bool:
+    return not (getattr(a, level) or getattr(a, _CODES.get(level, level)))
+
+
 def admin_similarity(left: dict | None, right: dict | None) -> dict | None:
     la, rb = normalize_admin(left), normalize_admin(right)
     if la is None or rb is None:
@@ -91,6 +98,9 @@ def admin_similarity(left: dict | None, right: dict | None) -> dict | None:
     ]
     finest_level = "country"
     for level, ok in checks:
+        # Offline admins outside Tokyo have no district; a level missing on both sides does not end the match.
+        if _blank(la, level) and _blank(rb, level):
+            continue
         if not ok:
             break
         finest_level = level

@@ -14,9 +14,10 @@ def amap(province, city, district, adcode, township=""):
     )
 
 
-def offline(province, city, district, country="Japan"):
+def offline(province, city, township, district="", country="Japan"):
     return canonical_admin(
-        {"country": country, "province": province, "city": city, "district": district}, "reverse_geocode"
+        {"country": country, "province": province, "city": city, "district": district, "township": township},
+        "reverse_geocode",
     )
 
 
@@ -42,11 +43,11 @@ def test_amap_other_province_is_country():
 
 
 def test_offline_levels():
-    assert admin_similarity(KYOTO, offline("Kyoto", "Kyōto Shi", "Arashiyama"))["match_level"] == "district"
-    assert admin_similarity(KYOTO, offline("Kyoto", "Kyōto Shi", "Arashiyama"))["admin_sim"] == 0.85
+    same = admin_similarity(KYOTO, offline("Kyoto", "Kyōto Shi", "Arashiyama"))
+    assert (same["admin_sim"], same["match_level"], same["matched_field"]) == (0.90, "township", "township")
     gion = admin_similarity(KYOTO, offline("Kyoto", "Kyōto Shi", "Gion"))
     assert (gion["admin_sim"], gion["match_level"]) == (0.70, "city")
-    tokyo = admin_similarity(KYOTO, offline("Tokyo", "Shibuya-ku", "Shibuya"))
+    tokyo = admin_similarity(KYOTO, offline("Tokyo", "Tokyo", "Shibuya", "Shibuya-ku"))
     assert (tokyo["admin_sim"], tokyo["match_level"]) == (0.25, "country")
 
 
@@ -56,8 +57,18 @@ def test_offline_japan_vs_amap_china():
 
 
 def test_same_province_name_in_other_country_is_mismatch():
-    out = admin_similarity(offline("Punjab", "Lahore", "", "Pakistan"), offline("Punjab", "Amritsar", "", "India"))
+    out = admin_similarity(offline("Punjab", "Lahore", "", country="Pakistan"), offline("Punjab", "Amritsar", "", country="India"))
     assert (out["admin_sim"], out["match_level"], out["mismatch"]) == (0.0, "country", True)
+
+
+def test_level_empty_on_both_sides_is_skipped():
+    a, b = amap("广东省", "东莞市", "", "", "南城街道"), amap("广东省", "东莞市", "", "", "南城街道")
+    assert admin_similarity(a, b)["match_level"] == "township"
+
+
+def test_level_empty_on_one_side_stops():
+    out = admin_similarity(offline("Tokyo", "Tokyo", "Kōraku", "Bunkyō-ku"), offline("Tokyo", "Tokyo", "Kōraku"))
+    assert (out["admin_sim"], out["match_level"]) == (0.70, "city")
 
 
 def test_weight_env_override(monkeypatch):

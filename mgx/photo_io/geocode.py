@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import threading
 import time
 from typing import Callable
@@ -15,7 +14,6 @@ from mgx.photo_io.geo_names import localize_admin
 
 # rg.search lazily builds a process-wide KD-tree behind an unlocked singleton.
 _OFFLINE_LOCK = threading.Lock()
-_WARD_RE = re.compile(r"[- ]ku$", re.IGNORECASE)
 
 
 def offline_regeo(lat: float, lon: float) -> dict | None:
@@ -25,14 +23,15 @@ def offline_regeo(lat: float, lon: float) -> dict | None:
         return None
     hit = results[0]
     city, state, county, country = (hit.get(k) or "" for k in ("city", "state", "county", "country"))
-    levels = (state, county, city, "")
-    # Japanese wards (Bunkyō-ku, Chūō Ku) sit in `county`; shift one level down so wards of one prefecture share a city.
-    if _WARD_RE.search(county):
-        levels = (state, state, county, city)
+    # Tokyo-to is a 直辖市 analogue: its wards and cities sit in `county`, like Amap 上海市/上海市/黄浦区.
+    tokyo = state.strip().lower() == "tokyo"
     return {
         "formatted_address": ", ".join(p for p in (county, state, city, country) if p),
         "country": country,
-        **dict(zip(("province", "city", "district", "township"), levels)),
+        "province": state,
+        "city": state if tokyo else county,
+        "district": county if tokyo else "",
+        "township": city,
     }
 
 

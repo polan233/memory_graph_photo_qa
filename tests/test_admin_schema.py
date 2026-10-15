@@ -51,15 +51,15 @@ def test_offline_levels(monkeypatch):
     hit = {"city": "Arashiyama", "state": "Kyoto", "county": "Kyōto Shi", "country": "Japan"}
     monkeypatch.setattr(geocode.rg, "search", lambda coords: [hit])
     admin = canonical_admin(geocode.offline_regeo(35.0, 135.7), "reverse_geocode")
-    assert (admin["country"], admin["province"], admin["city"], admin["district"]) == (
-        "Japan", "Kyoto", "Kyōto Shi", "Arashiyama",
+    assert tuple(admin[k] for k in ("country", "province", "city", "district", "township")) == (
+        "Japan", "Kyoto", "Kyōto Shi", "", "Arashiyama",
     )
 
 
 def test_offline_without_county_leaves_city_empty(monkeypatch):
     monkeypatch.setattr(geocode.rg, "search", lambda coords: [{"city": "Nice", "state": "Provence", "county": "", "country": "France"}])
     admin = canonical_admin(geocode.offline_regeo(43.7, 7.3), "reverse_geocode")
-    assert (admin["province"], admin["city"], admin["district"]) == ("Provence", "", "Nice")
+    assert (admin["province"], admin["city"], admin["district"], admin["township"]) == ("Provence", "", "", "Nice")
 
 
 def test_address_text_formatted_or_joined_levels():

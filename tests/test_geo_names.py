@@ -14,7 +14,7 @@ KYOTO = canonical_admin(
     "reverse_geocode",
 )
 KYOTO_ZH = {"country": "日本", "province": "京都府", "city": "京都市", "district": "岚山", "township": ""}
-KYOTO_KEY = "v2|Japan|Kyoto|Kyōto Shi|Arashiyama|"
+KYOTO_KEY = "v3|Japan|Kyoto|Kyōto Shi|Arashiyama|"
 
 
 class Stub:
@@ -162,5 +162,5 @@ def test_model_call_outside_lock(cache_file):
     ])
     assert (results["kyoto"]["city"], results["osaka"]["city"]) == ("京都市", "大阪市")
     assert set(json.loads(cache_file.read_text(encoding="utf-8"))) == {
-        KYOTO_KEY, "v2|Japan|Osaka|Ōsaka Shi||",
+        KYOTO_KEY, "v3|Japan|Osaka|Ōsaka Shi||",
     }
