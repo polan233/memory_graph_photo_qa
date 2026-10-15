@@ -228,6 +228,15 @@ def _process_single_seed(
         conn.close()
 
 
+TIER2_SEED_FLOOR = 30
+TIER2_SEED_CAP = 150
+
+
+def tier2_seed_limit(total_photos: int) -> int:
+    """One tier-2 seed per 7 photos, at least 30 and at most 150."""
+    return min(TIER2_SEED_CAP, max(TIER2_SEED_FLOOR, total_photos // 7))
+
+
 async def run_per_seed_phase(graph_db_path: str, max_concurrency: int = 5, verbose: bool = True) -> list[dict]:
     from mgx.graph.schema import connect_graph_db
 
@@ -273,10 +282,11 @@ async def run_per_seed_phase(graph_db_path: str, max_concurrency: int = 5, verbo
             seen_labels.add(key)
             t2_deduped.append(s)
 
-    all_viable = viable_t1 + t2_deduped[:30]
+    tier2_limit = tier2_seed_limit(total)
+    all_viable = viable_t1 + t2_deduped[:tier2_limit]
 
     if verbose:
-        print(f"Selected seeds: tier1={len(viable_t1)} (from {len(tier1)}), tier2={len(t2_deduped[:30])} (from {len(viable_t2)}), "
+        print(f"Selected seeds: tier1={len(viable_t1)} (from {len(tier1)}), tier2={len(t2_deduped[:tier2_limit])} (from {len(viable_t2)}), "
               f"total={len(all_viable)}, concurrency={max_concurrency}", flush=True)
 
     sem = asyncio.Semaphore(max_concurrency)

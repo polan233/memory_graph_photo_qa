@@ -106,7 +106,7 @@ async def _run_single_batch(
     return {"turns": turn_count, "tool_calls": tool_call_count, "patterns_output": pattern_count}
 
 
-async def run_sweep(graph_db_path: str, min_photos: int = 5, max_pairs_per_batch: int = 8, verbose: bool = True) -> dict[str, Any]:
+async def run_sweep(graph_db_path: str, min_photos: int = 5, max_pairs_per_batch: int = 20, verbose: bool = True) -> dict[str, Any]:
     """Run multi-batch sweep covering alias-based + absolute time segments."""
     if verbose:
         print(f"{DIM}=== Sweep: fetching exploration plan... ==={RESET}", flush=True)
@@ -145,8 +145,8 @@ async def run_sweep(graph_db_path: str, min_photos: int = 5, max_pairs_per_batch
     abs_season_cross = plan.get("absolute_season_cross_year", [])[:max_pairs_per_batch]
     adjacent        = plan.get("adjacent_months", [])[:max_pairs_per_batch]
     half            = plan.get("half_year", [])[:max_pairs_per_batch]
-    multi_2m        = plan.get("multi_month_2m", [])[:4]
-    multi_3m        = plan.get("multi_month_3m", [])[:4]
+    multi_2m        = plan.get("multi_month_2m", [])[:max_pairs_per_batch]
+    multi_3m        = plan.get("multi_month_3m", [])[:max_pairs_per_batch]
 
     absolute_batches = []
     if abs_year:

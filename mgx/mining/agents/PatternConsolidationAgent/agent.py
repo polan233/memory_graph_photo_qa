@@ -51,7 +51,7 @@ def merge_patterns(
     graph_conn: sqlite3.Connection,
     new_patterns: list[dict[str, Any]],
     *,
-    similarity_threshold: float = 0.85,
+    similarity_threshold: float = 0.92,
 ) -> dict[str, int]:
     """合并新旧 patterns，写入 akb_knowledge。
 

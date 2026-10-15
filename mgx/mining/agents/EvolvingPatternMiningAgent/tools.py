@@ -637,7 +637,7 @@ def _build_absolute_pairs(conn, min_photos: int):
                     continue
                 pairs.append(_make_pair(la, lb, ida, idb, granularity))
         pairs.sort(key=lambda p: -p["divergence_hint"])
-        return pairs[:15]
+        return pairs[:20]
 
     multi_month_2m = _window_pairs(2, "multi_month_2m")
     multi_month_3m = _window_pairs(3, "multi_month_3m")
@@ -790,12 +790,12 @@ def suggest_exploration_plan(conn, args):
 
     return {
         "total_pairs": len(pairs),
-        "same_point": same_point[:8],
-        "same_short": same_short[:8],
-        "same_medium": same_medium[:12],
-        "same_long": same_long[:8],
-        "same_extended": same_extended[:6],
-        "cross_granularity": cross_gran[:4],
+        "same_point": same_point[:20],
+        "same_short": same_short[:20],
+        "same_medium": same_medium[:20],
+        "same_long": same_long[:20],
+        "same_extended": same_extended[:20],
+        "cross_granularity": cross_gran[:20],
         "absolute_year": abs_pairs["absolute_year"],
         "absolute_month_cross_year": abs_pairs["absolute_month_cross_year"],
         "absolute_season_cross_year": abs_pairs["absolute_season_cross_year"],
