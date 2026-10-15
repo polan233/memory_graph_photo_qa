@@ -33,7 +33,7 @@ def fake_call(monkeypatch, tmp_path):
 
         monkeypatch.setattr(dashscope.MultiModalEmbedding, "call", call)
         sleeps = []
-        return lambda: embedding.embed_jpeg_path(photo, sleep=sleeps.append), calls, sleeps
+        return lambda **kwargs: embedding.embed_jpeg_path(photo, sleep=sleeps.append, **kwargs), calls, sleeps
 
     return install
 
@@ -57,7 +57,7 @@ def test_bad_request_not_retried(fake_call, caplog):
 def test_gives_up_after_ten_server_errors(fake_call, caplog):
     embed, calls, sleeps = fake_call(*[_resp(503) for _ in range(10)])
     with caplog.at_level("WARNING"):
-        assert embed() is None
+        assert embed(max_wait=1000) is None
     assert len(calls) == 10
     assert sleeps == [1, 2, 4, 8, 16, 32, 60, 60, 60]
     assert "a.jpg" in caplog.text

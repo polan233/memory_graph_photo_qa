@@ -39,6 +39,7 @@ def embed_jpeg_path(
     max_attempts: int = 10,
     base_delay: float = 1.0,
     max_delay: float = 60.0,
+    max_wait: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[float] | None:
     """Vector, or None; only call exceptions and HTTP 429/5xx are retried."""
@@ -57,11 +58,20 @@ def embed_jpeg_path(
 
     import dashscope
 
+    from mgx.concurrency import backoff_delay
+
     data_url = _file_to_data_url(jpeg_path)
     last_error = ""
+    waited = 0.0
     for attempt in range(max_attempts):
         if attempt:
-            sleep(min(base_delay * 2 ** (attempt - 1), max_delay))
+            delay = backoff_delay(
+                attempt - 1, base_delay=base_delay, max_delay=max_delay, waited=waited, max_wait=max_wait
+            )
+            if delay is None:
+                break
+            sleep(delay)
+            waited += delay
         try:
             resp = dashscope.MultiModalEmbedding.call(
                 api_key=api_key,

@@ -81,9 +81,9 @@ def fake_get(monkeypatch):
     return install
 
 
-def _regeo(lat_lon=BEIJING):
+def _regeo(lat_lon=BEIJING, **kwargs):
     sleeps = []
-    return regeo_from_wgs84(*lat_lon, sleep=sleeps.append), sleeps
+    return regeo_from_wgs84(*lat_lon, sleep=sleeps.append, **kwargs), sleeps
 
 
 def test_rate_limit_retried_then_ok(fake_get):
@@ -153,7 +153,7 @@ def test_valid_empty_result_not_retried(fake_get):
 
 def test_gives_up_after_ten_attempts(fake_get):
     calls = fake_get(*[_error("10004") for _ in range(10)])
-    admin, sleeps = _regeo()
+    admin, sleeps = _regeo(max_wait=1000)
     assert admin is None
     assert len(calls) == 10
     assert sleeps == [1, 2, 4, 8, 16, 32, 60, 60, 60]

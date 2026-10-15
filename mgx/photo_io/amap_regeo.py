@@ -128,6 +128,7 @@ def regeo_from_wgs84(
     max_attempts: int = 10,
     base_delay: float = 1.0,
     max_delay: float = 60.0,
+    max_wait: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict | None:
     """Admin dict, or None; only network errors, HTTP 429/5xx, non-JSON bodies and rate-limit infocodes are retried."""
@@ -143,10 +144,19 @@ def regeo_from_wgs84(
         "radius": radius,
         "output": "JSON",
     }
+    from mgx.concurrency import backoff_delay
+
     headers = {"User-Agent": "OmniQuery-AmapRegeo/1.0"}
+    waited = 0.0
     for attempt in range(max_attempts):
         if attempt:
-            sleep(min(base_delay * 2 ** (attempt - 1), max_delay))
+            delay = backoff_delay(
+                attempt - 1, base_delay=base_delay, max_delay=max_delay, waited=waited, max_wait=max_wait
+            )
+            if delay is None:
+                return None
+            sleep(delay)
+            waited += delay
         try:
             response = requests.get(AMAP_REGEO_URL, params=params, headers=headers, timeout=15)
             if response.status_code == 429 or response.status_code >= 500:

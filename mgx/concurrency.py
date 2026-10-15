@@ -10,6 +10,15 @@ T = TypeVar("T")
 R = TypeVar("R")
 
 
+def backoff_delay(
+    attempt: int, *, base_delay: float, max_delay: float, waited: float, max_wait: float
+) -> float | None:
+    """Next sleep, or None once the total wait budget is spent. `attempt` is 0 for the first retry."""
+    if waited >= max_wait:
+        return None
+    return min(base_delay * 2**attempt, max_delay, max_wait - waited)
+
+
 def max_workers(env: str = "MGX_CONCURRENCY", default: int = 8) -> int:
     return max(1, int(os.getenv(env, str(default))))
 

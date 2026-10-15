@@ -125,11 +125,15 @@ def _invoke_with_backoff(
     max_attempts: int,
     base_delay: float,
     max_delay: float,
+    max_wait: float,
     sleep: Callable[[float], None],
 ) -> Optional[Any]:
     """`parse(reply)`, or None after `max_attempts` failures; content-filter and client config errors are not retried."""
     from openai import AuthenticationError, BadRequestError, NotFoundError, PermissionDeniedError
 
+    from mgx.concurrency import backoff_delay
+
+    waited = 0.0
     for attempt in range(max_attempts):
         try:
             parsed = parse(engine.generate(prompt_text, image=image))
@@ -141,8 +145,13 @@ def _invoke_with_backoff(
             parsed = None
         if parsed is not None:
             return parsed
-        if attempt < max_attempts - 1:
-            sleep(min(base_delay * 2**attempt, max_delay))
+        if attempt == max_attempts - 1:
+            return None
+        delay = backoff_delay(attempt, base_delay=base_delay, max_delay=max_delay, waited=waited, max_wait=max_wait)
+        if delay is None:
+            return None
+        sleep(delay)
+        waited += delay
     return None
 
 
@@ -154,12 +163,14 @@ def invoke_json_with_backoff(
     max_attempts: int = 10,
     base_delay: float = 1.0,
     max_delay: float = 60.0,
+    max_wait: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Optional[Any]:
     """Parsed JSON, or None after `max_attempts` failures."""
     return _invoke_with_backoff(
         engine, prompt_text, _parse_json,
-        image=image, max_attempts=max_attempts, base_delay=base_delay, max_delay=max_delay, sleep=sleep,
+        image=image, max_attempts=max_attempts, base_delay=base_delay, max_delay=max_delay,
+        max_wait=max_wait, sleep=sleep,
     )
 
 
@@ -171,10 +182,12 @@ def invoke_text_with_backoff(
     max_attempts: int = 10,
     base_delay: float = 1.0,
     max_delay: float = 60.0,
+    max_wait: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Optional[str]:
     """Raw reply of the first successful call (empty string included), or None after `max_attempts` failures."""
     return _invoke_with_backoff(
         engine, prompt_text, lambda reply: reply,
-        image=image, max_attempts=max_attempts, base_delay=base_delay, max_delay=max_delay, sleep=sleep,
+        image=image, max_attempts=max_attempts, base_delay=base_delay, max_delay=max_delay,
+        max_wait=max_wait, sleep=sleep,
     )

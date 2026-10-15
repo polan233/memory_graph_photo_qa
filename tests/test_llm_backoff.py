@@ -28,9 +28,17 @@ def test_retries_until_json_with_doubling_delay():
 def test_gives_up_after_ten_attempts_with_capped_delay():
     delays = []
     engine = _Engine([RuntimeError("x")] * 10)
-    assert invoke_json_with_backoff(engine, "p", sleep=delays.append) is None
+    assert invoke_json_with_backoff(engine, "p", max_wait=1000, sleep=delays.append) is None
     assert engine.calls == 10
     assert delays == [1, 2, 4, 8, 16, 32, 60, 60, 60]
+
+
+def test_total_wait_stops_at_sixty_seconds():
+    delays = []
+    engine = _Engine([RuntimeError("x")] * 10)
+    assert invoke_json_with_backoff(engine, "p", sleep=delays.append) is None
+    assert delays == [1, 2, 4, 8, 16, 29]
+    assert engine.calls == 7
 
 
 def test_prose_wrapped_object_parses_as_object():
@@ -83,7 +91,7 @@ def test_text_retries_after_exception():
 
 def test_text_gives_up_after_ten_attempts():
     engine = _Engine([RuntimeError("x")] * 10)
-    assert invoke_text_with_backoff(engine, "p", sleep=lambda s: None) is None
+    assert invoke_text_with_backoff(engine, "p", max_wait=1000, sleep=lambda s: None) is None
     assert engine.calls == 10
 
 
