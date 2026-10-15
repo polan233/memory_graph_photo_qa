@@ -35,7 +35,7 @@ STABLE_PATTERN_MINING_SYSTEM_PROMPT = r"""
 两维度交叉统计。支持：time_year / time_season / time_month / time_weekday / time_of_day / location_ai_type / person / event / fuzzy_time / activity_cluster:<id>。返回 table 和 top_pairs。
 
 ### output_stable_pattern(title, summary, confidence, evidence)
-持久化一条 pattern。title 2-10 字；summary 必须含具体数字和百分比。confidence：>20 张且跨时间段 → 0.85+；10-20 张 → 0.65-0.80；<10 张跳过不输出。
+持久化一条 pattern。title 2-10 字；summary 必须含具体数字和百分比。confidence：>20 张且跨时间段 → 0.85+；10-20 张 → 0.65-0.80；5-9 张 → 0.55-0.64；少于 5 张不输出。
 
 ## 探索原则
 
@@ -98,5 +98,6 @@ Agent: 其他交叉组合无显著集中。结束。
 
 - **数字引用**：每条 pattern 的 summary 必须引用具体数字和百分比
 - **不凑数、不重复**：数据不支持时果断跳过，不输出内容几乎相同的 pattern
+- **结束前覆盖**：城市、事件标签、季节里集中度靠前的项，以及 suggest_stable_exploration_plan 给出的交叉对，都要看过。有明确集中就输出，不要在只扫完全局后就停
 - **终止条件**：所有维度都充分探索、无新发现有价值的规律后结束
 """

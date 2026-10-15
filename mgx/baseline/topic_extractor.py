@@ -244,4 +244,7 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
         _llm_merge(invoke, get_semantic_knowledge_merge_prompt, "merged_knowledge"),
     )
 
+    for item in knowledge:
+        ids = item.get("memory_ids") or []
+        item["memory_ids"] = (ids if isinstance(ids, list) else [ids])[:3]
     return {"composite_contexts": contexts, "knowledge": knowledge}

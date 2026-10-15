@@ -27,3 +27,5 @@ def test_prompt_has_no_human_alias_wording():
     for word in ("别名", "文硕", "家人", "time_aliases_top", "person_aliases_top", "location_aliases_top"):
         assert word not in STABLE_PATTERN_MINING_SYSTEM_PROMPT
     assert "fuzzy_time" in STABLE_PATTERN_MINING_SYSTEM_PROMPT
+    assert "5-9 张" in STABLE_PATTERN_MINING_SYSTEM_PROMPT
+    assert "结束前覆盖" in STABLE_PATTERN_MINING_SYSTEM_PROMPT

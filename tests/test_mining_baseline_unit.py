@@ -7,6 +7,7 @@ import pytest
 
 from mgx.graph.schema import connect_graph_db
 from mgx.mining.knowledge import baseline
+from mgx.mining.knowledge.baseline import _sanitize_photo_ids
 
 AGENT_MODULES = [
     "mgx.mining.triple",
@@ -59,6 +60,10 @@ def test_baseline_sorts_by_exif_time_and_writes_rows(tmp_path, monkeypatch):
     assert {r["knowledge_type"] for r in rows} == {"baseline"}
     assert all(json.loads(r["knowledge_json"])["photo_ids"] == [2] for r in rows)
     assert {r["source_run_id"] for r in rows} == {"r1"}
+
+
+def test_sanitize_photo_ids_keeps_three_representative():
+    assert _sanitize_photo_ids([1, "2", "w1_k1", 3, 4]) == [1, 2, 3]
 
 
 def test_concurrent_windows_and_merges_keep_window_order(tmp_path, monkeypatch):

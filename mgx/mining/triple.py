@@ -55,7 +55,7 @@ def run_triple_pattern_mining(graph_db_path: str) -> dict[str, Any]:
     try:
         import asyncio
 
-        asyncio.run(run_sweep(graph_db_path, min_photos=3, max_pairs_per_batch=5, verbose=False))
+        asyncio.run(run_sweep(graph_db_path, min_photos=3, max_pairs_per_batch=12, verbose=False))
         EvoConsolidationAgent(graph_db_path, verbose=False).run()
         results["evolving"] = {"patterns_output": "sweep_complete"}
     except Exception:

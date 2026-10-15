@@ -58,7 +58,7 @@ Some items describe the same phenomenon from different perspectives — merge th
 Others are genuinely distinct — keep them separate.
 
 ## Rules
-- If multiple items describe the same phenomenon → output 1 merged item with combined photo_ids
+- If multiple items describe the same phenomenon → output 1 merged item with at most 3 of the most representative photo_ids, not the union of every id
 - If distinct → keep all
 - merged knowledge_title and knowledge should be self-contained and more precise than the originals
 - Prefer concrete numbers and time ranges over vague terms
@@ -86,15 +86,18 @@ def _compute_embedding(text: str) -> str | None:
     return None
 
 
+MAX_EVIDENCE_PHOTOS = 3
+
+
 def _sanitize_photo_ids(photo_ids: list[Any]) -> list[int]:
-    """只保留整数 photo_id，过滤 LLM 编造的 window key（如 w1_k2_001）。"""
+    """整数 photo_id，去掉编造的 window key，只留前 3 个代表性照片。"""
     result: list[int] = []
     for p in photo_ids or []:
         try:
             result.append(int(p))
         except (ValueError, TypeError):
             continue
-    return result
+    return result[:MAX_EVIDENCE_PHOTOS]
 
 
 def _insert_baseline_knowledge(graph_conn, k_id: str, title: str, summary: str,

@@ -58,7 +58,7 @@ class ContextualSynthesisAgent:
             disallowed_tools=list(_DISABLED_BUILTINS),
             strict_mcp_config=True,
             permission_mode="dontAsk",
-            max_turns=80,
+            max_turns=120,
         )
 
         turn_count = 0

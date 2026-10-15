@@ -8,6 +8,21 @@ def _memories(n=7):
     return [{"memory_id": str(i), "time": f"2022-01-{i:02d}T00:00:00", "caption": "x"} for i in range(1, n + 1)]
 
 
+def test_knowledge_memory_ids_capped_at_three():
+    calls = []
+
+    def invoke(prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return {"json": {"composite_contexts": [{"event_name": "e", "memory_ids": ["1", "2", "3", "4"]}]}}
+        return {"json": {"knowledge": [{"knowledge": "k", "memory_ids": ["1", "2", "3", "4", "5"]}]}}
+
+    config = TopicExtractorConfig(window_size=7, step=7, enable_merge=False, merge_size=4, merge_step=2, merge_max_iterations=1)
+    out = extract_topics(_memories(), invoke=invoke, config=config)
+    assert out["knowledge"][0]["memory_ids"] == ["1", "2", "3"]
+    assert out["composite_contexts"][0]["memory_ids"] == ["1", "2", "3", "4"]
+
+
 def test_extract_topics_calls_one_composite_window_per_slice():
     prompts = []
     lock = threading.Lock()
