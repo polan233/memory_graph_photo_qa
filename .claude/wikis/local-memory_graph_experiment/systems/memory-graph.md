@@ -40,11 +40,11 @@ run.db + cache/faces + cache/vlm
 
 `build_address_edge`（`edge_builders.py`）：
 
-- 两个节点都有可用的行政区（province 非空）时，用 `mgx/graph/address_similarity.py` 的 `admin_similarity` 按层级算权重，从生产仓 `memory_agent/utils/address_admin_similarity.py` 迁来。从粗到细逐级比较，取最细的一致层级：country 0.25、province 0.5、city 0.70、district 0.85、township 0.90、street 0.95、place 1.0。district 先比 `adcode` 再比名字，township 先比 `towncode` 再比名字，place 取 building > aoi_name > poi_name。比较前去空白、转小写。先比 country，国家不同直接 0.0（`match_level='country'`，`mismatch`）；同国不同省得 country 0.25（`match_level='country'`，不算 mismatch）。mismatch 照常走 `edge_min_weight("address_edge")`，默认 0 所以也会落边。每级权重可用 `EXPLORER_ADMIN_WEIGHT_<LEVEL>` 覆盖
+- 两个节点都有可用的行政区（province 非空）时，用 `mgx/graph/address_similarity.py` 的 `admin_similarity` 按层级算权重，从生产仓 `memory_agent/utils/address_admin_similarity.py` 迁来。从粗到细逐级比较，取最细的一致层级：country 0.25、province 0.5、city 0.70、district 0.85、township 0.90、street 0.95、place 1.0。district 先比 `adcode` 再比名字，township 先比 `towncode` 再比名字，place 取 building > aoi_name > poi_name。比较前去空白、转小写。某一级两端都为空（名字和编码都没有，如东京以外的离线来源没有 district）时跳过这一级继续往下比；只有一端为空时照常在这里停。先比 country，国家不同直接 0.0（`match_level='country'`，`mismatch`）；同国不同省得 country 0.25（`match_level='country'`，不算 mismatch）。mismatch 照常走 `edge_min_weight("address_edge")`，默认 0 所以也会落边。每级权重可用 `EXPLORER_ADMIN_WEIGHT_<LEVEL>` 覆盖
 - `props_json`：`match_level`、`matched_field`（如 `adcode`、`district`、`building/aoi/poi`）、`mismatch`（只在国家不同的 0.0 边上出现，用来和 country 级 0.25 区分）、`city`、`district`、`adcode`（取左节点、为空再取右节点的规整值），`sources` 为两端 `source` 去重排序
 - 任一端没有行政区时，退回原来的 `location.full` 文本向量相似度，无 props
 
-高德和离线来源走同一套比较，没有按来源分支。离线地名入库时已译成简体中文（见 `photo-ingest.md`），离线层级自上而下直接对应，唯一特例是日本的区下移一级（city=都道府县、district=区、township=最近居民点），所以同一次东京行程不同区的两张照片在 city 级相交（0.70），同区不同居民点 0.85，同一居民点 0.90。最细一级是最近居民点，上级跟着它走，层级是近似的。离线翻译失败时保留罗马字，和高德中文名比不上，会被当成不同国家。
+高德和离线来源走同一套比较，没有按来源分支。离线地名入库时已译成简体中文（见 `photo-ingest.md`），离线层级按高德口径：district 只放行政区，township 放最近居民点；东京都按直辖市对待（city=东京都、district=区或都下市）。所以东京不同区（含八王子市）的两张照片在 city 级相交（0.70），同区不同居民点 0.85，同一居民点 0.90；其他城市没有区级，同一居民点跳过空的 district 得 0.90，同市不同居民点 0.70。township 是最近居民点，上级跟着它走，层级是近似的。离线翻译失败时保留罗马字，和高德中文名比不上，会被当成不同国家。
 
 构图同时把每个节点的文本证据写进 `context_text_units`（`mgx/graph/context_units.py` 的 `context_units_from_node`）：AI 语义、`objects`，以及地址。地址单元 `unit_type='address'`、`alias_kind` 为空，由 `admin_address_texts` 从行政区字典生成，每个非空层级（country 到 township）一条、place 一条、完整地址一条，同节点同文本去重，高德与离线来源一样。检索 `addr` 域怎么用它们见 `retrieval.md`。
 

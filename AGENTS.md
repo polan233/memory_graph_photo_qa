@@ -19,7 +19,7 @@
 
 ## 和另外两个仓库的关系
 
-- `/Users/polan/PersonalizedMemoryAgemt`：生产后端，只读参考。本仓的 `address_edge` 已按用户要求迁了生产仓的行政区层级权重（`mgx/graph/address_similarity.py`），算在统一行政区字典（`mgx/photo_io/admin_schema.py`）上，高德与离线来源同一套计算；两端任一没有行政区时退回 `location.full` 文本相似度。国家不同记 0，同国不同省记国家级 0.25。离线来源的层级自上而下直接对应（state→province、county→city、最近居民点→district），唯一特例是日本的区（county 以 `-ku`/` Ku` 结尾）下移一级成东京都/东京都/文京区/汤岛；地名再经文本模型逐级译成简体中文（不调整层级），所以高德与离线结果可以直接比较。最细一级是最近居民点、上级跟着它走，层级是近似的。
+- `/Users/polan/PersonalizedMemoryAgemt`：生产后端，只读参考。本仓的 `address_edge` 已按用户要求迁了生产仓的行政区层级权重（`mgx/graph/address_similarity.py`），算在统一行政区字典（`mgx/photo_io/admin_schema.py`）上，高德与离线来源同一套计算；两端任一没有行政区时退回 `location.full` 文本相似度。国家不同记 0，同国不同省记国家级 0.25。离线来源的层级按高德口径映射（state→province、county→city、district 空、最近居民点→township）。统一口径：district 只放行政区，township 放离线的最近居民点。唯一特例是东京都按直辖市对待（state 为 Tokyo 时 city=东京都、district=county），得到东京都/东京都/文京区/汤岛。地名再经文本模型逐级译成简体中文（不调整层级），所以高德与离线结果可以直接比较。相似度里两端都为空的级跳过、继续往下比。township 是最近居民点、上级跟着它走，层级是近似的。
 - `/Users/polan/OmniQuery`：baseline 的 prompt 与滑窗来源。本仓已经删掉 theme tag 和 composite 的 `theme`。不要再从那边拷 theme。
 
 禁止 `from memory_agent.*`、`from src.*`、`from visualize.*`。
