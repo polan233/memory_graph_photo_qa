@@ -44,7 +44,7 @@ run.db + cache/faces + cache/vlm
 - `props_json`：`match_level`、`matched_field`（如 `adcode`、`district`、`building/aoi/poi`）、`mismatch`（只在国家不同的 0.0 边上出现，用来和 country 级 0.25 区分）、`city`、`district`、`adcode`（取左节点、为空再取右节点的规整值），`sources` 为两端 `source` 去重排序
 - 任一端没有行政区时，退回原来的 `location.full` 文本向量相似度，无 props
 
-高德和离线来源走同一套比较，没有按来源分支。离线地名入库时已译成简体中文（见 `photo-ingest.md`），东京特别区对齐到 city=东京都、district=区，同一次东京行程不同区的两张照片在 city 级相交（0.70）。离线翻译失败时保留罗马字，和高德中文名比不上，会被当成不同国家。
+高德和离线来源走同一套比较，没有按来源分支。离线地名入库时已译成简体中文（见 `photo-ingest.md`），离线层级自上而下直接对应，唯一特例是日本的区下移一级（city=都道府县、district=区、township=最近居民点），所以同一次东京行程不同区的两张照片在 city 级相交（0.70），同区不同居民点 0.85，同一居民点 0.90。最细一级是最近居民点，上级跟着它走，层级是近似的。离线翻译失败时保留罗马字，和高德中文名比不上，会被当成不同国家。
 
 构图同时把每个节点的文本证据写进 `context_text_units`（`mgx/graph/context_units.py` 的 `context_units_from_node`）：AI 语义、`objects`，以及地址。地址单元 `unit_type='address'`、`alias_kind` 为空，由 `admin_address_texts` 从行政区字典生成，每个非空层级（country 到 township）一条、place 一条、完整地址一条，同节点同文本去重，高德与离线来源一样。检索 `addr` 域怎么用它们见 `retrieval.md`。
 
