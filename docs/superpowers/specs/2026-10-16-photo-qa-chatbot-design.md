@@ -28,7 +28,7 @@
 - 多轮、指代消解
 - 打分、单盲（左右随机和隐藏方法名留接口，不实现）
 - 检索性能指标（另写 spec）
-- 改 `graph.db` 或 `baseline.db` 的表、改边、改挖掘；`retrieve_photos_by_nl` 与 Retrieve 页保持原样
+- 改已有表的列、改边、改挖掘写入；只新增第 2 节列出的检索用表和 `unit_type`。`retrieve_photos_by_nl` 与 Retrieve 页保持原样
 - 跨库读取：图谱变体不读 `baseline.db`，baseline 变体不读 `graph.db`
 
 ## 模块
@@ -36,7 +36,7 @@
 ```
 mgx/ask/
 ├── plan.py            # 查询拆解与检索增强（一次 LLM 调用）
-├── index.py           # cache/ask/ 下的字段向量索引（两边共用的建索引与余弦检索）
+├── index.py           # 检索用向量表的建表、按 text_hash 补算、余弦检索（两边共用）
 ├── select.py          # 交叉选片（两边共用）
 ├── graph_retrieve.py  # 图谱字段域 + 边扩展 + 图谱知识
 ├── baseline_retrieve.py # baseline 字段域 + omniquery 知识
@@ -82,27 +82,69 @@ question
 
 解析失败（10 次后为 `None`）时退化为 `{"main_query": question, "paraphrases": [], 其余为空}`，并在结果里标 `plan_fallback: true`。
 
-## 2. 字段向量索引（`index.py`）
+## 2. 检索用向量表（`index.py`）
 
-向量用 `mgx/graph/common.py` 的 `embed_texts`。索引存在 `data/runs/<run_id>/cache/ask/<method>_<field>.json`，内容是 `{text_hash: embedding}` 与 `[(photo_id, text, text_hash)]`；源文本变了（hash 不在缓存里）就补算，不重建全部。
+向量用 `mgx/graph/common.py` 的 `embed_texts`，模型 `TEXT_EMBED_MODEL`。所有向量存在各自的 sqlite 库里，以 `(text_hash, model)` 去重；检索前按 `text_hash` 补算缺的，源文本变了自动换新向量，不全量重建。不用 `cache/ask/` 文件。
 
-图谱中已在 `context_text_units` + `context_text_embeddings` 里的单元直接用 `search_context_text_units_by_embedding`，不进 `cache/ask/`。只有节点 payload 里有、但没成单元的字段（`environment`、`all_text`）进 `cache/ask/graph_*`。
+### graph.db
+
+- 照片字段：在 `context_units_from_node` 里新增两种 `unit_type`，构图时和其他单元一起写入 `context_text_units`，向量照旧进 `context_text_embeddings`：
+  - `environment`：节点 `environment`，一条
+  - `ocr`：节点 `text_blocks` 每行一条
+  
+  已建好的老 run 在首次提问时，对缺这两种单元的节点调用同一函数补写（`refresh_context_text_units_for_nodes`）。`retrieve_photos_by_nl` 按 `unit_types` 过滤，不受影响。
+- 知识：新表
+
+```sql
+CREATE TABLE IF NOT EXISTS knowledge_embeddings (
+    knowledge_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (knowledge_id, model)
+);
+```
+
+  文本是 `title + "\n" + summary`。`text_hash` 和当前文本对不上就重算这一行。DDL 加进 `mgx/graph/schema.py` 的 `_MINING_DDL`。
+
+### baseline.db
+
+- 照片字段：新表
+
+```sql
+CREATE TABLE IF NOT EXISTS photo_field_embeddings (
+    photo_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    text TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    model TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    PRIMARY KEY (photo_id, field, text_hash, model)
+);
+CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
+```
+
+  `field` 取 `caption`、`activity`、`environment`、`object`（每个物体一行）、`fuzzy_time`、`fuzzy_location`、`address_full`、`ocr`（`text_blocks` 每行一行）。照片的某字段文本变了，删掉该照片该字段的旧行再写。
+- 知识：同结构的 `knowledge_embeddings` 表。
+
+两张新表的 DDL 加进 `mgx/baseline/store.py` 的 `BASELINE_DDL`，挖掘写入路径不改；向量在首次提问时补算。
 
 多条查询（`main_query` + `paraphrases`）对同一域分别检索，同一照片取最高分。
 
 ## 3. 字段域
 
-每个非空字段成一个域，返回 `{photo_id: score}`，每域保留前 30 张。
+每个非空字段成一个域，返回 `{photo_id: score}`，每域保留前 30 张。baseline 列指 `photo_field_embeddings.field`；`time_range` 直接读 `photo_info.exif_time`。
 
 | 域 | graph（`graph.db`） | baseline（`baseline.db`） |
 | --- | --- | --- |
-| `main`（主查询 + 改写，必有） | `ai_semantic/event` 单元与 `alias/event` 标签 | `photo_info.caption` |
-| `event` | `ai_semantic/event` 与 `alias/event` | `photo_info.activity` |
-| `environment` | 节点 `environment`（`cache/ask/`） | `photo_info.environment` |
-| `objects` | `object` 单元，每个物体词各自检索，同照片取最高 | `photo_info.objects`（每个物体一条文本） |
-| `fuzzy_time` | `ai_semantic/time` 与 `alias/time` | `photo_info.fuzzy_time` |
-| `location` | 复用 `nl.py` 的 `_addr_hits`（行政区精确命中，否则语义前 30） | `photo_info.fuzzy_location` 与 `address_full` 的文本向量 |
-| `text` | 节点 `all_text`（`cache/ask/`） | `photo_info.all_text` |
+| `main`（主查询 + 改写，必有） | `ai_semantic/event` 单元与 `alias/event` 标签 | `caption` |
+| `event` | `ai_semantic/event` 与 `alias/event` | `activity` |
+| `environment` | `environment` 单元 | `environment` |
+| `objects` | `object` 单元，每个物体词各自检索，同照片取最高 | `object`，同上 |
+| `fuzzy_time` | `ai_semantic/time` 与 `alias/time` | `fuzzy_time` |
+| `location` | 复用 `nl.py` 的 `_addr_hits`（行政区精确命中，否则语义前 30） | `fuzzy_location` 与 `address_full`，同照片取最高 |
+| `text` | `ocr` 单元 | `ocr` |
 | `time_range` | 复用 `_time_struct_hits`（EXIF） | `photo_info.exif_time` 在范围内，分数 1.0 |
 | `people` | 人脸聚类：人名对上 `consolidated_entities` 的人脸聚类 `canonical_label` 时取其照片；对不上为空 | 无 |
 
@@ -143,9 +185,7 @@ question
 | graph | `graph.db` 的 `akb_knowledge` | `pattern`、`baseline` |
 | baseline | `baseline.db` 的 `akb_knowledge` | `omniquery` |
 
-`pattern` 行只有标题向量，所以两边统一用「`title` + `\n` + `summary`」在 `cache/ask/<method>_knowledge.json` 里建向量。`main_query` 和 `paraphrases` 各检索一次，同条知识取最高分，取前 `MGX_ASK_KNOWLEDGE_LIMIT`（默认 6）条。
-
-分数相同时，证据照片与本次选中照片有交集的排前面。证据照片读 `knowledge_json` 的 `photo_ids`（图谱滑窗）或 `memory_ids`（omniquery）；Stable 等 pattern 的 `evidence` 是文本，没有照片 id，不参与这一步。
+向量读各库的 `knowledge_embeddings`（见第 2 节）。`main_query` 和 `paraphrases` 各检索一次，同条知识取最高分，只按这个分数排序，取前 `MGX_ASK_KNOWLEDGE_LIMIT`（默认 6）条。不按证据照片和选中照片的重叠加分：三类 pattern 的 `knowledge_json` 里没有照片 id，加分只会偏向滑窗知识。
 
 ## 7. 回答（`answer.py`）
 
