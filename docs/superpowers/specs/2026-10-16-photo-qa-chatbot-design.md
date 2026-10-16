@@ -43,6 +43,7 @@ mgx/ask/
 ├── answer.py          # 回答提示词与多模态调用
 ├── log.py             # ask_log.jsonl 与 assign_slots
 └── service.py         # ask(run_id, question)：拆解 → 两边并发检索与回答 → 日志
+scripts/build_ask_index.py  # 预建检索向量
 ```
 
 `mgx/api/app.py` 加路由；`web/` 加 Ask 页签。不 `from` 任何生产仓或 OmniQuery 仓。
@@ -84,7 +85,11 @@ question
 
 ## 2. 检索用向量表（`index.py`）
 
-向量用 `mgx/graph/common.py` 的 `embed_texts`，模型 `TEXT_EMBED_MODEL`。所有向量存在各自的 sqlite 库里，以 `(text_hash, model)` 去重；检索前按 `text_hash` 补算缺的，源文本变了自动换新向量，不全量重建。不用 `cache/ask/` 文件。
+向量用 `mgx/graph/common.py` 的 `embed_texts`，模型 `TEXT_EMBED_MODEL`。所有向量存在各自的 sqlite 库里，不用 `cache/ask/` 文件。补算时只对库里还没有该 `(text_hash, model)` 向量的文本调用 `embed_texts`，同文本只算一次；按 10 条一批，用 `thread_map` 并发提交。源文本变了 `text_hash` 就变，自动换新向量，不全量重建。
+
+图谱的照片单元仍由现有的 `ensure_context_text_embeddings` 补算；上面的去重与并发规则用于两张新表。
+
+`ensure_ask_index(run_id)` 补齐两个库的全部检索向量，提问时先调一次（已齐时只做查询，不调模型）。`scripts/build_ask_index.py --run-id <id>` 调同一函数，供大 run 在第一次提问前预建。
 
 ### graph.db
 
@@ -92,7 +97,7 @@ question
   - `environment`：节点 `environment`，一条
   - `ocr`：节点 `text_blocks` 每行一条
   
-  已建好的老 run 在首次提问时，对缺这两种单元的节点调用同一函数补写（`refresh_context_text_units_for_nodes`）。`retrieve_photos_by_nl` 按 `unit_types` 过滤，不受影响。
+  已建好的老 run 由 `ensure_ask_index` 补写：对没有 `environment`/`ocr` 单元的节点，只插入这两种单元（取 `context_units_from_node` 的结果按 `unit_type` 过滤）。不能调用 `refresh_context_text_units_for_nodes`，它按节点删掉全部单元，会把挖掘阶段写的 `alias` 标签一起删掉。`retrieve_photos_by_nl` 按 `unit_types` 过滤，不受影响。
 - 知识：新表
 
 ```sql
@@ -106,7 +111,7 @@ CREATE TABLE IF NOT EXISTS knowledge_embeddings (
 );
 ```
 
-  文本是 `title + "\n" + summary`。`text_hash` 和当前文本对不上就重算这一行。DDL 加进 `mgx/graph/schema.py` 的 `_MINING_DDL`。
+  文本是 `title + "\n" + summary`。每条知识每个模型一行；`text_hash` 和当前文本对不上就重算这一行，知识删了就删这一行。DDL 加进 `mgx/graph/schema.py` 的 `_MINING_DDL`。
 
 ### baseline.db
 
@@ -128,13 +133,13 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
   `field` 取 `caption`、`activity`、`environment`、`object`（每个物体一行）、`fuzzy_time`、`fuzzy_location`、`address_full`、`ocr`（`text_blocks` 每行一行）。照片的某字段文本变了，删掉该照片该字段的旧行再写。
 - 知识：同结构的 `knowledge_embeddings` 表。
 
-两张新表的 DDL 加进 `mgx/baseline/store.py` 的 `BASELINE_DDL`，挖掘写入路径不改；向量在首次提问时补算。
-
-多条查询（`main_query` + `paraphrases`）对同一域分别检索，同一照片取最高分。
+两张新表的 DDL 加进 `mgx/baseline/store.py` 的 `BASELINE_DDL`，挖掘写入路径不改；向量由 `ensure_ask_index` 补算。
 
 ## 3. 字段域
 
 每个非空字段成一个域，返回 `{photo_id: score}`，每域保留前 30 张。baseline 列指 `photo_field_embeddings.field`；`time_range` 直接读 `photo_info.exif_time`。
+
+`main` 域用 `main_query` 和每条 `paraphrases` 分别检索，同一照片取最高分。其他字段域只用拆出来的子查询；`objects` 每个物体词各检索一次，同照片取最高。
 
 | 域 | graph（`graph.db`） | baseline（`baseline.db`） |
 | --- | --- | --- |
@@ -146,7 +151,7 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 | `location` | 复用 `nl.py` 的 `_addr_hits`（行政区精确命中，否则语义前 30） | `fuzzy_location` 与 `address_full`，同照片取最高 |
 | `text` | `ocr` 单元 | `ocr` |
 | `time_range` | 复用 `_time_struct_hits`（EXIF） | `photo_info.exif_time` 在范围内，分数 1.0 |
-| `people` | 人脸聚类：人名对上 `consolidated_entities` 的人脸聚类 `canonical_label` 时取其照片；对不上为空 | 无 |
+| `people` | `mgx/mining/labels.py` 的 `photo_persons`：人名去空白后等于人脸聚类名（如「人物#1」）时取其照片，分数 1.0；对不上为空 | 无 |
 
 地点只在图谱这边读统一行政区字典；baseline 只用文本，不读 `address_admin_json`。
 
@@ -191,11 +196,13 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 
 两边同一份中文提示词，一次多模态 `qwen3.8-max` 调用（`QwenEngine.generate`，`invoke_text_with_backoff`）：
 
-- 照片：选中的照片（含扩展），每张长边缩到 1024 后以 base64 data URL 传入，顺序与编号一致。文字部分每张一行：`[P<photo_id>] 时间 | 地点 | 描述`。图谱的描述取节点 `ai_event`，地点取 `location.full`；baseline 取 `caption` 与 `address_full`
-- 知识：每条一行 `[K<序号>] 标题：摘要`
+- 照片：选中的照片（含扩展），每张长边缩到 1024 后以 JPEG base64 data URL 传入，顺序与文字行一致。文字部分每张一行：`[P<photo_id>] 时间 | 地点 | 描述`。图谱读节点 payload：图片 `image_path`，时间 `time.absolute`，地点 `location.full`，描述 `ai_event`；baseline 读 `photo_info`：图片 `jpeg_path`，时间 `exif_time`，地点 `address_full`，描述 `caption`
+- 知识：每条一行 `[K<序号>] 标题：摘要`，序号从 1 开始，按检索排序
 - 指令：只根据给出的照片和知识回答；用 `[P12]`、`[K3]` 引用；证据不足就说明不知道或无法确定，不编造
 
-返回 `{"answer": str, "cited_photo_ids": [...], "cited_knowledge_ids": [...]}`，引用从回答文本里用正则抽出。
+返回 `{"answer": str, "cited_photo_ids": [...], "cited_knowledge_ids": [...]}`。引用用正则 `\[P(\d+)\]`、`\[K(\d+)\]` 从回答里抽，只保留本次传入的照片 id 和知识序号，知识序号换回 `akb_knowledge.id`。
+
+界面上的缩略图两边都走 `/media/<run_id>/photo/<id>`（读 `run.db` 只为显示），不算检索读取。
 
 ## 8. 接口（`service.py` + `app.py`）
 
@@ -256,10 +263,11 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 - 字段域：每个域在小库上能命中对应照片；空字段不出域
 - 交叉选片：候选池与排序规则
 - 边扩展：只走对应边表、阈值、双向读取、`time_range` 过滤、`via` 内容
-- 知识检索：类型过滤（图谱不出现 `omniquery`，baseline 只出现 `omniquery`）、证据交集排序
+- 向量表：首次补算、文本变了重算、已有向量不重复调用 `embed_texts`；老 graph.db 补写 `environment`、`ocr` 单元后 `retrieve_photos_by_nl` 结果不变
+- 知识检索：类型过滤（图谱不出现 `omniquery`，baseline 只出现 `omniquery`）、多查询取最高分
 - `service.ask`：两栏结构、单栏缺库不影响另一栏、日志追加一行
 - 接口：`/api/runs/<run_id>/ask` 返回结构
 
 冒烟：`MGX_SKIP_EMBEDDING=1` 加模型桩跑一遍接口和页面。
 
-端到端（冒烟通过后）：在已跑完流水线和 OmniQuery baseline 的真实 run 上，用真实 `qwen3.8-max` 和 DashScope 向量问 3–5 个问题（含地点、时间、物体、事件各至少一个）。检查两栏都有回答、照片能显示、图谱栏有扩展照片或说明为何没有、日志行完整。外接盘没挂载时不跑。
+端到端（冒烟通过后）：在 run `5ae021a8-b9eb-4eee-b7b0-0b04d66501ff`（1068 张，`graph.db` 有 75 条 pattern、1201 条图谱滑窗知识，`baseline.db` 有 2508 条 omniquery 知识，JPEG 在 run 的 `cache/jpeg/`，不需要外接盘）上：先 `scripts/build_ask_index.py` 预建向量，再用真实 `qwen3.8-max` 和 DashScope 向量问 4 个问题，地点、时间、物体、事件各至少一个。检查两栏都有回答、照片能显示、图谱栏有扩展照片或 `via` 为空的原因可解释、日志行完整。结果写进 `outputs/ask_e2e_report.md`。
