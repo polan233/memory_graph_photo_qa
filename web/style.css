@@ -134,3 +134,40 @@ pre {
 }
 
 #runStatus { color: var(--muted); font-size: 0.9rem; }
+
+.ask-panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: start;
+  padding-bottom: 5rem;
+}
+
+.ask-panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.75rem 1rem;
+  min-height: 12rem;
+}
+
+.ask-panel h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.ask-answer { white-space: pre-wrap; line-height: 1.6; }
+.ask-error { color: #9b2c2c; }
+.ask-meta { color: var(--muted); font-size: 0.8rem; }
+.ask-panel figure.expanded { border-style: dashed; border-color: var(--accent); }
+.ask-panel figure.cited, .ask-knowledge li.cited { outline: 2px solid var(--accent); }
+
+.ask-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  background: rgba(255, 253, 248, 0.95);
+  border-top: 1px solid var(--line);
+}
+
+.ask-bar input { flex: 1; padding: 0.5rem 0.75rem; border: 1px solid var(--line); }
+.ask-bar button:disabled { opacity: 0.6; cursor: wait; }

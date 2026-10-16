@@ -22,6 +22,7 @@
     <button data-tab="graph">Graph</button>
     <button data-tab="knowledge">Knowledge</button>
     <button data-tab="retrieve">Retrieve</button>
+    <button data-tab="ask">Ask</button>
   </nav>
 
   <main>
@@ -88,6 +89,19 @@
       <button id="btnRetrieve">Retrieve</button>
       <pre id="retrieveOut"></pre>
       <div id="retrieveGrid" class="grid"></div>
+    </section>
+
+    <section id="tab-ask" class="tab">
+      <h2>Ask</h2>
+      <details><summary>查询拆解</summary><pre id="askPlan"></pre></details>
+      <div class="ask-panels">
+        <article class="ask-panel" id="askLeft"></article>
+        <article class="ask-panel" id="askRight"></article>
+      </div>
+      <form id="askForm" class="ask-bar">
+        <input id="askInput" type="text" placeholder="问问你的照片，比如：我在上海喝过咖啡吗？" autocomplete="off" />
+        <button id="askSend" type="submit">发送</button>
+      </form>
     </section>
   </main>
 

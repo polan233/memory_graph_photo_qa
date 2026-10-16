@@ -197,6 +197,69 @@
     }
   });
 
+  const METHOD_LABELS = { graph: "Memory graph", baseline: "OmniQuery baseline" };
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function renderPanel(target, panel) {
+    target.innerHTML = "";
+    target.append(el("h3", "", METHOD_LABELS[panel.method] || panel.method));
+    if (panel.error) target.append(el("p", "ask-error", panel.error));
+    target.append(el("div", "ask-answer", panel.answer || (panel.error ? "" : "（无回答）")));
+    const cited = new Set(panel.cited_photo_ids || []);
+    const grid = el("div", "grid");
+    for (const p of panel.photos || []) {
+      const fig = el("figure", [p.expanded ? "expanded" : "", cited.has(p.photo_id) ? "cited" : ""].join(" ").trim());
+      const img = document.createElement("img");
+      img.src = p.url;
+      img.alt = `P${p.photo_id}`;
+      img.loading = "lazy";
+      const label = p.expanded
+        ? `P${p.photo_id} 图谱扩展 ${(p.via || []).map((v) => `${v.edge}←P${v.from_photo_id}`).join(", ")}`
+        : `P${p.photo_id} ${Object.keys(p.matched_domains || {}).join(",")}`;
+      fig.append(img, el("figcaption", "", label));
+      grid.append(fig);
+    }
+    target.append(grid);
+    const citedKnowledge = new Set(panel.cited_knowledge_ids || []);
+    const details = el("details", "ask-knowledge");
+    details.append(el("summary", "", `知识 ${(panel.knowledge || []).length} 条`));
+    const list = el("ol");
+    for (const k of panel.knowledge || []) {
+      list.append(el("li", citedKnowledge.has(k.id) ? "cited" : "", `[${k.knowledge_type}] ${k.title}：${k.summary} (${k.score})`));
+    }
+    details.append(list);
+    const t = panel.timings || {};
+    target.append(details, el("p", "ask-meta", `检索 ${t.retrieve_ms ?? "-"} ms · 回答 ${t.answer_ms ?? "-"} ms`));
+  }
+
+  $("askForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const runId = activeRunId();
+    const question = $("askInput").value.trim();
+    if (!runId || !question) return;
+    $("askSend").disabled = true;
+    $("askLeft").textContent = "检索中…";
+    $("askRight").textContent = "检索中…";
+    try {
+      const data = await api(`/api/runs/${runId}/ask`, { method: "POST", body: JSON.stringify({ question }) });
+      setOut($("askPlan"), data.plan);
+      for (const panel of data.panels) {
+        renderPanel(panel.slot === "left" ? $("askLeft") : $("askRight"), panel);
+      }
+    } catch (err) {
+      $("askLeft").textContent = String(err);
+      $("askRight").textContent = "";
+    } finally {
+      $("askSend").disabled = false;
+    }
+  });
+
   loadConfig()
     .then(() => refreshRuns())
     .catch((err) => setOut($("datasetOut"), String(err)));
