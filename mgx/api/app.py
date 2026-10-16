@@ -8,6 +8,7 @@ from typing import Any
 
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
+from mgx.ask.service import ask
 from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
 from mgx.graph.viz import expand_graph, graph_stats
 from mgx.photo_io.db import connect_run_db
@@ -311,6 +312,16 @@ def create_app(*, data_root: Path | None = None) -> Flask:
             data_root=_data_root(),
         )
         return jsonify(result)
+
+    @app.post("/api/runs/<run_id>/ask")
+    def api_ask(run_id: str):
+        body = request.get_json(silent=True) or {}
+        question = str(body.get("question") or "").strip()
+        if not question:
+            return jsonify({"error": "question is required"}), 400
+        if not run_dir(run_id, data_root=_data_root()).is_dir():
+            return jsonify({"error": "run not found"}), 404
+        return jsonify(ask(run_id, question, data_root=_data_root()))
 
     @app.get("/media/<run_id>/photo/<int:photo_id>")
     def media_photo(run_id: str, photo_id: int):
