@@ -1,6 +1,6 @@
 # 对照对话与打分
 
-尚未实现。这是实验仓的下一步，不是现有接口。
+问答流程已实现（`mgx/ask/`，规格 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md`）；打分、单盲和检索指标尚未实现。
 
 ## Purpose
 
@@ -13,16 +13,16 @@
 | 信息提取 | EXIF、高德、人脸、四次 VLM（`cache/vlm/`），写入 `run.db` 与 `graph.db` 节点 | 不调用模型，读图谱的 `cache/vlm/` 和 `run.db`，写入 `baseline.db` 的 `photo_info` |
 | 图谱构建 | 节点与边 | 无 |
 | 知识挖掘 | 标签、巩固、三阶段 pattern、滑窗知识，`knowledge_type` 为 `pattern` 或 `baseline` | 滑窗 composite 与 semantic knowledge，`knowledge_type='omniquery'` |
-| 检索 | `retrieve_photos_by_nl` 只返回照片，读 `graph.db` | 没有检索函数，也没有对话 |
+| 检索 | `mgx/ask/graph_retrieve.py`（字段域 + 交叉选片 + 边扩展 + pattern/图谱滑窗知识） | `mgx/ask/baseline_retrieve.py`（photo_info 字段域 + 交叉选片 + omniquery 知识） |
 
-现有 Flask 页只有 Select、Pipeline、Intermediates、Graph、Knowledge、Retrieve。Retrieve 不生成对话，也不并排展示两种方法。
+Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 `data/runs/<run_id>/ask_log.jsonl`，左右分配由 `mgx/ask/log.py` 的 `assign_slots` 决定（现固定左图谱右 baseline）；检索向量在 `graph.db` 的 `context_text_units`（新增 `environment`、`ocr`）与 `knowledge_embeddings`、`baseline.db` 的 `photo_field_embeddings` 与 `knowledge_embeddings`，大 run 先跑 `scripts/build_ask_index.py`。
+
+现有 Flask 页有 Select、Pipeline、Intermediates、Graph、Knowledge、Retrieve、Ask。Retrieve 不生成对话。
 
 ## 还要做的
 
-1. 让 OmniQuery baseline 的 `photo_info`、`composite_contexts`、`akb_knowledge` 能被检索，和图谱检索分开实现，避免把 `baseline.db` 写进 `graph.db`。
-2. 两种方法各接一个 RAG 对话：问题进来，只用该方法的记忆作答，并带上用到的照片或知识条目。
-3. 用同一批问题和照片比较检索性能。指标在开做前写进 spec，不要先造界面再补定义。
-4. 打分界面：一个问题，两份检索加生成的结果，用户打分。分数要能按方法和问题回溯，不要只留在浏览器状态里。
+1. 用同一批问题和照片比较检索性能。指标在开做前写进 spec，不要先造界面再补定义。
+2. 打分界面：一个问题，两份检索加生成的结果，用户打分。分数要能按方法和问题回溯，不要只留在浏览器状态里。
 
 ## 先不要做
 
