@@ -1,7 +1,7 @@
 # 个人照片知识问答对照（memory graph vs OmniQuery baseline）
 
 日期：2026-10-16
-状态：设计已确认，待写实现计划
+状态：设计已确认；实现计划见 `docs/superpowers/plans/2026-10-16-photo-qa-chatbot.md`
 
 ## 目标
 

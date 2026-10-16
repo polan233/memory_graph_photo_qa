@@ -2184,7 +2184,7 @@ cp $R/graph.db $R/graph.db.bak-ask && cp $R/baseline.db $R/baseline.db.bak-ask
 conda run -n remiassist python scripts/build_ask_index.py --run-id 5ae021a8-b9eb-4eee-b7b0-0b04d66501ff
 ```
 
-Expected: 打印 `graph_units=… graph_unit_embeddings=… graph_knowledge=1276 baseline_fields=… baseline_knowledge=2508`（`graph_knowledge` = 75 pattern + 1201 baseline）。再跑一次，所有计数为 0。
+Expected: 打印 `graph_units=… graph_unit_embeddings=… graph_knowledge=… baseline_fields=… baseline_knowledge=…`；`graph_knowledge` 应等于该库 `pattern` + `baseline` 中标题或摘要非空的条数（2026-10-16 查过是 75 + 1201），`baseline_knowledge` 对应 2508 条 omniquery。再跑一次，所有计数为 0。
 
 - [ ] **Step 3: 用真实 `qwen3.8-max` 问 4 个问题**
 
