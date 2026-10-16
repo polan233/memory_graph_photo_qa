@@ -67,6 +67,26 @@ def test_sync_knowledge_embeddings_tracks_text_and_deletes(ask_run, ask_embed):
     assert [r[0] for r in conn.execute("SELECT knowledge_id FROM knowledge_embeddings")] == ["k_pat"]
 
 
+def test_sync_knowledge_embeddings_keeps_other_types_and_drops_blank(ask_run):
+    from mgx.ask.index import GRAPH_KNOWLEDGE_TYPES, sync_knowledge_embeddings
+    from mgx.graph.common import TEXT_EMBED_MODEL
+
+    run_id, root = ask_run
+    conn = connect_graph_db(_dbs(run_id, root)[0])
+    sync_knowledge_embeddings(conn, GRAPH_KNOWLEDGE_TYPES)
+    conn.execute(
+        "INSERT INTO knowledge_embeddings (knowledge_id, model, text_hash, embedding_json, updated_at)"
+        " VALUES ('k_odd', ?, 'h', '[0]', 'now')",
+        (TEXT_EMBED_MODEL,),
+    )
+    sync_knowledge_embeddings(conn, GRAPH_KNOWLEDGE_TYPES)
+    assert _count(conn, "SELECT COUNT(*) FROM knowledge_embeddings WHERE knowledge_id='k_odd'") == 1
+    conn.execute("UPDATE akb_knowledge SET title='', summary='' WHERE id='k_pat'")
+    sync_knowledge_embeddings(conn, GRAPH_KNOWLEDGE_TYPES)
+    assert _count(conn, "SELECT COUNT(*) FROM knowledge_embeddings WHERE knowledge_id='k_pat'") == 0
+    assert _count(conn, "SELECT COUNT(*) FROM knowledge_embeddings WHERE knowledge_id='k_odd'") == 1
+
+
 def test_sync_photo_field_embeddings_replaces_changed_field(ask_run, ask_embed):
     from mgx.ask.index import sync_photo_field_embeddings
 

@@ -67,18 +67,22 @@ def backfill_graph_units(conn: sqlite3.Connection) -> int:
 def sync_knowledge_embeddings(
     conn: sqlite3.Connection, knowledge_types: Sequence[str], *, model: str = TEXT_EMBED_MODEL
 ) -> int:
-    """Embed `title + "\\n" + summary` per knowledge row; re-embed when the text hash changes, drop rows of deleted knowledge."""
+    """Embed `title + "\\n" + summary` for the requested types; re-embed when the hash changes.
+
+    Drop a row only when that knowledge id is gone, or when a requested row's text is blank.
+    """
     rows = conn.execute(
         f"SELECT id, title, summary FROM akb_knowledge WHERE knowledge_type IN ({_marks(knowledge_types)})",
         list(knowledge_types),
     ).fetchall()
     wanted = {str(r[0]): f"{r[1] or ''}\n{r[2] or ''}".strip() for r in rows}
+    live = {str(r[0]) for r in conn.execute("SELECT id FROM akb_knowledge")}
     have = {str(r[0]): str(r[1]) for r in conn.execute(
         "SELECT knowledge_id, text_hash FROM knowledge_embeddings WHERE model=?", (model,)
     )}
     conn.executemany(
         "DELETE FROM knowledge_embeddings WHERE knowledge_id=? AND model=?",
-        [(kid, model) for kid in have if kid not in wanted],
+        [(kid, model) for kid in have if kid not in live or (kid in wanted and not wanted[kid])],
     )
     pending = {kid: text for kid, text in wanted.items() if text and have.get(kid) != text_hash(text)}
     vectors = embed_unique(pending.values())
