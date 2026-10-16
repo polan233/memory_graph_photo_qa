@@ -178,6 +178,14 @@ CREATE TABLE IF NOT EXISTS akb_knowledge_entities (
     PRIMARY KEY (knowledge_id, consolidated_entity_id),
     FOREIGN KEY (knowledge_id) REFERENCES akb_knowledge(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS knowledge_embeddings (
+    knowledge_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (knowledge_id, model)
+);
 """
 
 GRAPH_DDL = "\n".join(

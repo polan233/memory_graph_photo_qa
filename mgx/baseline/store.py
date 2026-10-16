@@ -59,6 +59,24 @@ CREATE TABLE IF NOT EXISTS akb_knowledge (
     created_at TEXT NOT NULL,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS photo_field_embeddings (
+    photo_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    text TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    model TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    PRIMARY KEY (photo_id, field, text_hash, model)
+);
+CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
+CREATE TABLE IF NOT EXISTS knowledge_embeddings (
+    knowledge_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    embedding_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (knowledge_id, model)
+);
 """
 
 _PHOTO_COLUMNS = (

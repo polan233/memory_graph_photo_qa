@@ -1,4 +1,4 @@
-"""Per-graph text evidence units (AI semantics, VLM objects, admin address)."""
+"""Per-graph text evidence units (AI semantics, VLM objects, environment, OCR lines, admin address)."""
 
 from __future__ import annotations
 
@@ -34,6 +34,12 @@ def context_units_from_node(node: ExplorerNode) -> List[Dict[str, Any]]:
         text = str(obj).strip()
         if text:
             units.append({"unit_type": "object", "alias_kind": "object", "text": text, "payload": {}})
+    environment = str(node.payload.get("environment") or "").strip()
+    if environment:
+        units.append({"unit_type": "environment", "alias_kind": None, "text": environment, "payload": {}})
+    for text in dict.fromkeys(str(t).strip() for t in node.payload.get("text_blocks") or []):
+        if text:
+            units.append({"unit_type": "ocr", "alias_kind": None, "text": text, "payload": {}})
     admin = (node.payload.get("location") or {}).get("admin") or {}
     for text in admin_address_texts(admin):
         units.append({
