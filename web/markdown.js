@@ -16,14 +16,15 @@ function renderInline(text, refs) {
     return `\u0000${codes.length - 1}\u0000`;
   });
   html = html.replace(/\[P(\d+)\]/g, (all, digits) => {
-    if (!photoIds.has(Number(digits))) return all;
-    const ref = `P${digits}`;
+    const n = Number(digits);
+    if (!photoIds.has(n)) return all;
+    const ref = `P${n}`;
     return `<span class="cite" data-ref="${ref}">${ref}</span>`;
   });
   html = html.replace(/\[K(\d+)\]/g, (all, digits) => {
     const n = Number(digits);
     if (n < 1 || n > knowledgeCount) return all;
-    const ref = `K${digits}`;
+    const ref = `K${n}`;
     return `<span class="cite" data-ref="${ref}">${ref}</span>`;
   });
   html = html.replace(/\*\*(.+?)\*\*/g, (_, inner) => `<strong>${inner}</strong>`);

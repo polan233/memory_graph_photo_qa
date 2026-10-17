@@ -178,6 +178,8 @@ pre {
 }
 .ask-error { color: #9b2c2c; }
 .ask-meta { color: var(--muted); font-size: 0.8rem; }
+.ask-panel figure,
+.ask-knowledge li { scroll-margin-bottom: 5rem; }
 .ask-panel figure.expanded { border-style: dashed; border-color: var(--accent); }
 .ask-panel figure.cited, .ask-knowledge li.cited { outline: 2px solid var(--accent); }
 

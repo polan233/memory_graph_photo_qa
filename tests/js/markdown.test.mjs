@@ -63,6 +63,17 @@ test("只把证据里有的照片和知识序号变成引用标签", () => {
   );
 });
 
+test("前导零引用归一成 P1", () => {
+  assert.equal(
+    renderAnswer("[P01]", { photoIds: [1], knowledgeCount: 0 }),
+    '<p><span class="cite" data-ref="P1">P1</span></p>',
+  );
+  assert.equal(
+    renderAnswer("[K01]", { photoIds: [], knowledgeCount: 1 }),
+    '<p><span class="cite" data-ref="K1">K1</span></p>',
+  );
+});
+
 test("加粗里的引用仍然变成标签", () => {
   assert.equal(
     renderAnswer("**见 [P1]**", { photoIds: [1], knowledgeCount: 0 }),
