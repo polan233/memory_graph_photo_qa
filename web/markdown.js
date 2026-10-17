@@ -60,6 +60,8 @@ function renderAnswer(text, refs) {
   const fragment = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ANSWER_TAGS,
     ALLOWED_ATTR: ["href"],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
     RETURN_DOM_FRAGMENT: true,
   });
   for (const link of fragment.querySelectorAll("a")) {
