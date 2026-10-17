@@ -214,10 +214,10 @@
     const photos = panel.photos || [];
     const knowledge = panel.knowledge || [];
     if (panel.answer) {
-      answer.innerHTML = renderAnswer(panel.answer, {
+      answer.replaceChildren(renderAnswer(panel.answer, {
         photoIds: photos.map((p) => p.photo_id),
         knowledgeCount: knowledge.length,
-      });
+      }));
     } else if (!panel.error) {
       answer.textContent = "（无回答）";
     }

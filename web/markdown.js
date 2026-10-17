@@ -1,96 +1,73 @@
-function escapeHtml(text) {
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+const ANSWER_TAGS = [
+  "p", "br", "hr",
+  "h1", "h2", "h3", "h4", "h5", "h6",
+  "ul", "ol", "li",
+  "strong", "em", "del",
+  "code", "pre",
+  "blockquote",
+  "table", "thead", "tbody", "tr", "th", "td",
+  "a",
+];
+
+function citationAllowed(kind, n, photoIds, knowledgeCount) {
+  if (kind === "P") return photoIds.has(n);
+  return n >= 1 && n <= knowledgeCount;
 }
 
-function renderInline(text, refs) {
+function insideCode(node) {
+  for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+    if (parent.nodeName === "CODE" || parent.nodeName === "PRE") return true;
+  }
+  return false;
+}
+
+function linkCitations(root, refs) {
   const photoIds = new Set((refs.photoIds || []).map((id) => Number(id)));
   const knowledgeCount = Number(refs.knowledgeCount) || 0;
-  const codes = [];
-  let html = text.replace(/`([^`]+)`/g, (_, code) => {
-    codes.push(code);
-    return `\u0000${codes.length - 1}\u0000`;
-  });
-  html = html.replace(/\[P(\d+)\]/g, (all, digits) => {
-    const n = Number(digits);
-    if (!photoIds.has(n)) return all;
-    const ref = `P${n}`;
-    return `<span class="cite" data-ref="${ref}">${ref}</span>`;
-  });
-  html = html.replace(/\[K(\d+)\]/g, (all, digits) => {
-    const n = Number(digits);
-    if (n < 1 || n > knowledgeCount) return all;
-    const ref = `K${n}`;
-    return `<span class="cite" data-ref="${ref}">${ref}</span>`;
-  });
-  html = html.replace(/\*\*(.+?)\*\*/g, (_, inner) => `<strong>${inner}</strong>`);
-  html = html.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, (_, inner) => `<em>${inner}</em>`);
-  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
-}
-
-function headingOf(line) {
-  return /^(#{1,3}) (.+)$/.exec(line);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  for (const textNode of textNodes) {
+    if (insideCode(textNode)) continue;
+    const value = textNode.nodeValue;
+    if (!value || !value.includes("[")) continue;
+    const pattern = /\[([PK])(\d+)\]/g;
+    const next = document.createDocumentFragment();
+    let cursor = 0;
+    let replaced = false;
+    for (const match of value.matchAll(pattern)) {
+      const n = Number(match[2]);
+      if (!citationAllowed(match[1], n, photoIds, knowledgeCount)) continue;
+      replaced = true;
+      if (match.index > cursor) next.append(document.createTextNode(value.slice(cursor, match.index)));
+      const chip = document.createElement("span");
+      chip.className = "cite";
+      const label = `${match[1]}${n}`;
+      chip.dataset.ref = label;
+      chip.textContent = label;
+      next.append(chip);
+      cursor = match.index + match[0].length;
+    }
+    if (!replaced) continue;
+    if (cursor < value.length) next.append(document.createTextNode(value.slice(cursor)));
+    textNode.replaceWith(next);
+  }
 }
 
 function renderAnswer(text, refs) {
-  if (text == null || text === "") return "";
-  const lines = escapeHtml(text).split("\n");
-  const blocks = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (line.trim() === "") {
-      i += 1;
-      continue;
-    }
-    const heading = headingOf(line);
-    if (heading) {
-      const level = heading[1].length + 2;
-      blocks.push(`<h${level}>${renderInline(heading[2], refs || {})}</h${level}>`);
-      i += 1;
-      continue;
-    }
-    if (/^[-*] /.test(line)) {
-      const items = [];
-      while (i < lines.length && /^[-*] /.test(lines[i])) {
-        items.push(`<li>${renderInline(lines[i].slice(2), refs || {})}</li>`);
-        i += 1;
-      }
-      blocks.push(`<ul>${items.join("")}</ul>`);
-      continue;
-    }
-    if (/^\d+\. /.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\d+\. /.test(lines[i])) {
-        items.push(`<li>${renderInline(lines[i].replace(/^\d+\. /, ""), refs || {})}</li>`);
-        i += 1;
-      }
-      blocks.push(`<ol>${items.join("")}</ol>`);
-      continue;
-    }
-    const parts = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== "" &&
-      !headingOf(lines[i]) &&
-      !/^[-*] /.test(lines[i]) &&
-      !/^\d+\. /.test(lines[i])
-    ) {
-      parts.push(renderInline(lines[i], refs || {}));
-      i += 1;
-    }
-    blocks.push(`<p>${parts.join("<br>")}</p>`);
+  if (text == null || text === "") return document.createDocumentFragment();
+  const html = marked.parse(text, { gfm: true, breaks: true });
+  const fragment = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: ANSWER_TAGS,
+    ALLOWED_ATTR: ["href"],
+    RETURN_DOM_FRAGMENT: true,
+  });
+  for (const link of fragment.querySelectorAll("a")) {
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
   }
-  return blocks.join("");
+  linkCitations(fragment, refs || {});
+  return fragment;
 }
 
-if (typeof module !== "undefined" && module.exports) {
-  module.exports = { renderAnswer, escapeHtml };
-}
-if (typeof window !== "undefined") {
-  window.renderAnswer = renderAnswer;
-}
+window.renderAnswer = renderAnswer;
