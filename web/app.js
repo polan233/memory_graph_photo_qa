@@ -210,11 +210,23 @@
     target.innerHTML = "";
     target.append(el("h3", "", METHOD_LABELS[panel.method] || panel.method));
     if (panel.error) target.append(el("p", "ask-error", panel.error));
-    target.append(el("div", "ask-answer", panel.answer || (panel.error ? "" : "（无回答）")));
+    const answer = el("div", "ask-answer");
+    const photos = panel.photos || [];
+    const knowledge = panel.knowledge || [];
+    if (panel.answer) {
+      answer.innerHTML = renderAnswer(panel.answer, {
+        photoIds: photos.map((p) => p.photo_id),
+        knowledgeCount: knowledge.length,
+      });
+    } else if (!panel.error) {
+      answer.textContent = "（无回答）";
+    }
+    target.append(answer);
     const cited = new Set(panel.cited_photo_ids || []);
     const grid = el("div", "grid");
-    for (const p of panel.photos || []) {
+    for (const p of photos) {
       const fig = el("figure", [p.expanded ? "expanded" : "", cited.has(p.photo_id) ? "cited" : ""].join(" ").trim());
+      fig.setAttribute("data-ref", `P${p.photo_id}`);
       const img = document.createElement("img");
       img.src = p.url;
       img.alt = `P${p.photo_id}`;
@@ -228,15 +240,59 @@
     target.append(grid);
     const citedKnowledge = new Set(panel.cited_knowledge_ids || []);
     const details = el("details", "ask-knowledge");
-    details.append(el("summary", "", `知识 ${(panel.knowledge || []).length} 条`));
+    details.append(el("summary", "", `知识 ${knowledge.length} 条`));
     const list = el("ol");
-    for (const k of panel.knowledge || []) {
-      list.append(el("li", citedKnowledge.has(k.id) ? "cited" : "", `[${k.knowledge_type}] ${k.title}：${k.summary} (${k.score})`));
-    }
+    knowledge.forEach((k, index) => {
+      const li = el("li", citedKnowledge.has(k.id) ? "cited" : "", `[${k.knowledge_type}] ${k.title}：${k.summary} (${k.score})`);
+      li.setAttribute("data-ref", `K${index + 1}`);
+      list.append(li);
+    });
     details.append(list);
     const t = panel.timings || {};
     target.append(details, el("p", "ask-meta", `检索 ${t.retrieve_ms ?? "-"} ms · 回答 ${t.answer_ms ?? "-"} ms`));
   }
+
+  function citeEl(event) {
+    const node = event.target;
+    if (!node || !node.closest) return null;
+    return node.closest(".cite");
+  }
+
+  function setCiteHighlight(panel, ref, on) {
+    if (!ref) return;
+    for (const node of panel.querySelectorAll(`[data-ref="${CSS.escape(ref)}"]`)) {
+      if (!node.classList.contains("cite")) node.classList.toggle("highlight", on);
+    }
+  }
+
+  function bindAskCitations(panel) {
+    panel.addEventListener("mouseover", (event) => {
+      const cite = citeEl(event);
+      if (!cite || !panel.contains(cite)) return;
+      setCiteHighlight(panel, cite.dataset.ref, true);
+    });
+    panel.addEventListener("mouseout", (event) => {
+      const cite = citeEl(event);
+      if (!cite || !panel.contains(cite)) return;
+      if (event.relatedTarget && cite.contains(event.relatedTarget)) return;
+      setCiteHighlight(panel, cite.dataset.ref, false);
+    });
+    panel.addEventListener("click", (event) => {
+      const cite = citeEl(event);
+      if (!cite || !panel.contains(cite)) return;
+      const ref = cite.dataset.ref;
+      if (!ref) return;
+      if (ref.startsWith("K")) {
+        const details = panel.querySelector("details.ask-knowledge");
+        if (details) details.open = true;
+      }
+      const target = panel.querySelector(`[data-ref="${CSS.escape(ref)}"]:not(.cite)`);
+      if (target) target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }
+
+  bindAskCitations($("askLeft"));
+  bindAskCitations($("askRight"));
 
   $("askForm").addEventListener("submit", async (event) => {
     event.preventDefault();

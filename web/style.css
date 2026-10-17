@@ -151,7 +151,31 @@ pre {
 }
 
 .ask-panel h3 { margin: 0 0 0.5rem; font-size: 1rem; }
-.ask-answer { white-space: pre-wrap; line-height: 1.6; }
+.ask-answer { line-height: 1.6; }
+.ask-answer p,
+.ask-answer ul,
+.ask-answer ol,
+.ask-answer h3,
+.ask-answer h4,
+.ask-answer h5 { margin: 0.35rem 0; }
+.ask-answer ul,
+.ask-answer ol { padding-left: 1.25rem; }
+.cite {
+  display: inline-block;
+  margin: 0 0.12em;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, #fff);
+  color: var(--accent);
+  font-size: 0.78em;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.ask-panel figure.highlight,
+.ask-knowledge li.highlight {
+  background: color-mix(in srgb, var(--accent) 12%, #fff);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
 .ask-error { color: #9b2c2c; }
 .ask-meta { color: var(--muted); font-size: 0.8rem; }
 .ask-panel figure.expanded { border-style: dashed; border-color: var(--accent); }
