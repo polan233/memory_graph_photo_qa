@@ -47,6 +47,7 @@ memory_graph_experiment/
 ├── mgx/mining/       # 巩固、三阶段 pattern、图谱滑窗知识
 ├── mgx/baseline/     # OmniQuery baseline
 ├── mgx/retrieve/     # NL 检索
+├── mgx/ask/          # 照片问答：拆解、两种检索、共用回答、日志
 ├── mgx/vlm/ mgx/media/ mgx/llm.py mgx/api/
 ├── scripts/ web/ tests/
 └── .claude/wikis/local-memory_graph_experiment/
@@ -63,6 +64,7 @@ memory_graph_experiment/
 | `systems/omniquery-baseline.md` | `baseline.db` |
 | `traces/ingest-to-graph.md` | 从目录到图 |
 | `traces/omniquery-baseline-run.md` | 对照实验怎么跑 |
+| `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md` | 问答对照的设计 |
 
 ## 本地开发
 
@@ -93,6 +95,8 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 
 只要有照片的 `cache/vlm/` 缺字段，baseline 直接报错并列出照片 id。
 
+大 run 第一次提问前先跑 `python scripts/build_ask_index.py --run-id <run_id>`（1068 张约 27 分钟）。之后在 Web 的 Ask 页签提问（回答按 Markdown 渲染，`[P..]`/`[K..]` 为引用芯片，见 `web/markdown.js`），或调用 `POST /api/runs/<run_id>/ask`。
+
 照片信息提取是四次 VLM 调用：共享四字段（`caption`、`activity`、`fuzzy_time`、`fuzzy_location`）、`objects`、`environment` 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。前三次的 prompt 固定中文；OCR 用百炼内置「通用文字识别」的英文 prompt，回复是纯文本，按行拆成 `text_blocks`。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
 
 2026-10-14 在本账号上探测过：`qwen3.8-max` 可用，支持图片输入。`qwen-vl-ocr` 用自定义 JSON prompt 时输出退化，换成内置文字识别 prompt 后 3 张测试图都识别完整，所以默认仍是 `qwen-vl-ocr`。
@@ -100,8 +104,9 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 ## 数据约定
 
 - `data/runs/<run_id>/run.db`：照片与人脸
-- `graph.db`：节点、边、`akb_knowledge`（pattern 与图谱 baseline）
-- `baseline.db`：OmniQuery 的 `photo_info`、`composite_contexts`、`akb_knowledge`
+- `graph.db`：节点、边、`akb_knowledge`（pattern 与图谱 baseline）；新增 `knowledge_embeddings` 表，以及 `environment`、`ocr` 两种 `context_text_units`
+- `baseline.db`：OmniQuery 的 `photo_info`、`composite_contexts`、`akb_knowledge`；新增 `photo_field_embeddings`、`knowledge_embeddings`
+- 每次提问追加 `data/runs/<run_id>/ask_log.jsonl`，左右分配看 `mgx/ask/log.py` 的 `assign_slots`
 - `progress.json` 用临时文件替换，不要直接截断写
 - 不要提交 `.env`、`*.db`、`data/runs/*/`、`outputs/` 里除验收报告以外的文件
 
@@ -111,14 +116,15 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 2. 不要为了少写两行去加空的 try/except。已有流水线里为了不阻断后续阶段而捕获的异常，保持原样。
 3. 地点相关的计算（边、挖掘维度、时段命名、证据、检索）只读统一行政区字典的键，不按来源分支，也不要顺手塞进 baseline。
 4. 工作区里可能还有未提交的高德文件（`mgx/photo_io/amap_regeo.py`、`exif_meta.py`、`requirements.txt` 等）。提交时分开，不要跟无关实验改动打在一起。
+5. 问答的两种检索互不读对方的库；图谱侧可读统一行政区字典，baseline 侧只用文本。整个问答只有 `mgx/ask/service.py` 每栏入口一处异常捕获。
 
-## 下一步（尚未实现）
+## 下一步
 
 目标是用两种记忆方法做个人照片的检索对话，并让人比较效果。详见 `.claude/wikis/local-memory_graph_experiment/systems/evaluation-dialogue.md`。
 
-1. 记忆提取与知识挖掘继续走两条已有路径：memory graph（`graph.db`）和 OmniQuery baseline（`baseline.db`）。
-2. 两条路径分别接入 RAG 对话：用户用自然语言问自己的照片，机器人按该方法检索到的记忆作答。
-3. 比较两种方法的记忆检索性能。
-4. 再做一个打分界面：用户输入一个问题，两种方法各自检索并生成回答，用户对结果打分。
+1. 已完成。记忆提取与知识挖掘走 memory graph（`graph.db`）和 OmniQuery baseline（`baseline.db`）两条路径。见 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md` 与 `outputs/ask_e2e_report.md`。
+2. 已完成。两条路径都已接入问答：用户用自然语言问自己的照片，各自按检索到的记忆作答。见 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md` 与 `outputs/ask_e2e_report.md`。
+3. 未做。比较两种方法的记忆检索性能。
+4. 未做。打分界面：用户输入一个问题，两种方法各自检索并生成回答，用户对结果打分。
 
-做第 2 步之前先写 spec。不要把生产仓的 RemiMate 对话直接搬进来，也不要在打分界面还没设计时改图谱边或 baseline 表。
+做第 3、4 步之前先写 spec，指标和打分表在 spec 里定好再动界面。不要把生产仓的 RemiMate 对话直接搬进来，也不要在打分界面还没设计时改图谱边或 baseline 表。
