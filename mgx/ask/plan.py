@@ -34,8 +34,8 @@ PLAN_PROMPT = """你是个人照片检索的查询拆解器。用户用自然语
 """
 
 
-def ask_model() -> str:
-    return os.getenv("MGX_ASK_MODEL") or os.getenv("MGX_VLM_MODEL", "qwen3.8-max")
+def ask_plan_model() -> str:
+    return os.getenv("MGX_ASK_PLAN_MODEL", "qwen3.6-flash")
 
 
 def _text(value: Any) -> str:
@@ -76,7 +76,9 @@ def parse_plan(raw: Any, question: str) -> dict[str, Any]:
 
 def make_plan(question: str, *, invoke: Optional[Callable[[str], Any]] = None) -> dict[str, Any]:
     prompt = PLAN_PROMPT.replace("{today}", date.today().isoformat()).replace("{question}", question.strip())
-    call = invoke or (lambda p: invoke_json_with_backoff(QwenEngine(model_name=ask_model()), p))
+    call = invoke or (lambda p: invoke_json_with_backoff(
+        QwenEngine(model_name=ask_plan_model(), enable_thinking=False), p
+    ))
     return parse_plan(call(prompt), question)
 
 

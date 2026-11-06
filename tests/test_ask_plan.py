@@ -1,6 +1,6 @@
 import pytest
 
-from mgx.ask.plan import domain_queries, make_plan, parse_plan, query_texts
+from mgx.ask.plan import ask_plan_model, domain_queries, make_plan, parse_plan, query_texts
 from mgx.ask.select import select_photos
 
 FULL = {
@@ -39,6 +39,28 @@ def test_parse_plan_fallback_uses_question():
     assert plan["main_query"] == "我去过海边吗"
     assert plan["plan_fallback"] is True
     assert domain_queries(plan) == {"main": ["我去过海边吗"]}
+
+
+def test_ask_plan_model_defaults_to_small_flash(monkeypatch):
+    monkeypatch.delenv("MGX_ASK_PLAN_MODEL", raising=False)
+    assert ask_plan_model() == "qwen3.6-flash"
+    monkeypatch.setenv("MGX_ASK_PLAN_MODEL", "plan-x")
+    assert ask_plan_model() == "plan-x"
+
+
+def test_make_plan_uses_small_model_without_thinking(monkeypatch):
+    seen = {}
+
+    class Engine:
+        def __init__(self, model_name, enable_thinking=None, max_retries=2):
+            seen["model"] = model_name
+            seen["thinking"] = enable_thinking
+
+    monkeypatch.delenv("MGX_ASK_PLAN_MODEL", raising=False)
+    monkeypatch.setattr("mgx.ask.plan.QwenEngine", Engine)
+    monkeypatch.setattr("mgx.ask.plan.invoke_json_with_backoff", lambda engine, prompt: FULL)
+    make_plan("我去过海边吗")
+    assert seen == {"model": "qwen3.6-flash", "thinking": False}
 
 
 def test_make_plan_sends_question_and_today():

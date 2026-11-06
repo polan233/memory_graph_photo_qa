@@ -25,10 +25,11 @@ def topic_text_model() -> str:
 
 
 class QwenEngine:
-    def __init__(self, model_name: str = "qwen3.8-max", max_retries: int = 2):
+    def __init__(self, model_name: str = "qwen3.8-max", max_retries: int = 2, *, enable_thinking: bool | None = None):
         from openai import OpenAI
 
         self.model_name = model_name
+        self.enable_thinking = enable_thinking
         self.client = OpenAI(
             api_key=os.environ["DASHSCOPE_API_KEY"],
             base_url=os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
@@ -43,10 +44,14 @@ class QwenEngine:
             ]
         else:
             content = text
+        kwargs: Dict[str, Any] = {}
+        if self.enable_thinking is not None:
+            kwargs["extra_body"] = {"enable_thinking": self.enable_thinking}
         resp = self.client.chat.completions.create(
             model=self.model_name,
             messages=[{"role": "user", "content": content}],
             temperature=temperature,
+            **kwargs,
         )
         return resp.choices[0].message.content or ""
 

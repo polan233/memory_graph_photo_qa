@@ -101,6 +101,37 @@ def test_text_not_found_is_not_retried():
     assert engine.calls == 1
 
 
+def test_thinking_flag_is_sent_only_when_set(monkeypatch):
+    captured = {}
+
+    class _Msg:
+        content = "ok"
+
+    class _Choice:
+        message = _Msg()
+
+    class _Resp:
+        choices = [_Choice()]
+
+    class _Completions:
+        def create(self, **kwargs):
+            captured.clear()
+            captured.update(kwargs)
+            return _Resp()
+
+    class _Client:
+        def __init__(self, **kwargs):
+            self.chat = type("Chat", (), {"completions": _Completions()})()
+            self.max_retries = kwargs.get("max_retries", 2)
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "k")
+    monkeypatch.setattr("openai.OpenAI", _Client)
+    assert QwenEngine().generate("hi") == "ok"
+    assert "extra_body" not in captured
+    assert QwenEngine(enable_thinking=False).generate("hi") == "ok"
+    assert captured["extra_body"] == {"enable_thinking": False}
+
+
 def test_only_backoff_engines_disable_sdk_retries(monkeypatch):
     from mgx.mining import tagging
     from mgx.vlm import extractor

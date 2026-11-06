@@ -1,10 +1,6 @@
-import base64
-import io
-
 import pytest
-from PIL import Image
 
-from mgx.ask.answer import answer_question, build_prompt, image_data_url, parse_citations
+from mgx.ask.answer import answer_question, ask_answer_model, build_prompt, default_generate, parse_citations
 
 
 PHOTOS = [
@@ -14,45 +10,58 @@ PHOTOS = [
 KNOWLEDGE = [{"id": "ka", "title": "常去咖啡馆", "summary": "用户常喝咖啡"}, {"id": "kb", "title": "爱聚会", "summary": "周末聚会"}]
 
 
-def test_image_data_url_shrinks_long_side(tmp_path):
-    path = tmp_path / "big.png"
-    Image.new("RGB", (2000, 1000), (10, 20, 30)).save(path)
-    url = image_data_url(path)
-    assert url.startswith("data:image/jpeg;base64,")
-    img = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1])))
-    assert img.size == (1024, 512)
-
-
 def test_build_prompt_lists_photos_and_knowledge():
-    prompt = build_prompt("我喝过咖啡吗", PHOTOS, KNOWLEDGE, [True, False])
+    prompt = build_prompt("我喝过咖啡吗", PHOTOS, KNOWLEDGE)
     assert "[P1] 2024-03-01T10:00:00 | 中国上海市 | 喝咖啡" in prompt
-    assert "[P4]（无图像） 时间未知 | 地点未知 | 朋友聚会" in prompt
+    assert "[P4] 时间未知 | 地点未知 | 朋友聚会" in prompt
+    assert "没有附带图像" in prompt
+    assert "（无图像）" not in prompt
     assert "[K2] 爱聚会：周末聚会" in prompt
     assert prompt.rstrip().endswith("问题：我喝过咖啡吗")
+    assert "与问题无关的照片和知识不要写入回答，也不要引用" in prompt
+    assert "不要补充问题没问的时间、地点、人物、经过或感想" in prompt
+    assert "全文不超过 150 字" in prompt
+    assert "先一句直接回答" in prompt
 
 
 def test_build_prompt_marks_empty_evidence():
-    assert build_prompt("q", [], [], []).count("（无）") == 2
+    assert build_prompt("q", [], []).count("（无）") == 2
 
 
 def test_parse_citations_keeps_only_passed_evidence():
     assert parse_citations("见 [P1][P9][P1]，参考 [K2][K7]", PHOTOS, KNOWLEDGE) == ([1], ["kb"])
 
 
-def test_answer_question_sends_existing_images(tmp_path):
-    path = tmp_path / "p1.jpg"
-    Image.new("RGB", (32, 32)).save(path)
-    photos = [{**PHOTOS[0], "image_path": str(path)}, PHOTOS[1]]
+def test_answer_model_defaults_to_flash_without_thinking(monkeypatch):
+    monkeypatch.delenv("MGX_ASK_ANSWER_MODEL", raising=False)
+    assert ask_answer_model() == "qwen3.8-flash"
+    seen = {}
+
+    class Engine:
+        def __init__(self, model_name, enable_thinking=None, max_retries=2):
+            seen["model"] = model_name
+            seen["thinking"] = enable_thinking
+
+    monkeypatch.setattr("mgx.ask.answer.QwenEngine", Engine)
+    monkeypatch.setattr("mgx.ask.answer.invoke_text_with_backoff", lambda engine, prompt, image=None: "ok")
+    assert default_generate("p", []) == "ok"
+    assert seen == {"model": "qwen3.8-flash", "thinking": False}
+    monkeypatch.setenv("MGX_ASK_ANSWER_MODEL", "answer-x")
+    assert ask_answer_model() == "answer-x"
+
+
+def test_answer_question_sends_text_only():
     sent = {}
 
     def fake(prompt, images):
         sent.update(prompt=prompt, images=images)
         return " 喝过 [P1] [K1] "
 
+    photos = [{**PHOTOS[0], "image_path": "/tmp/does-not-matter.jpg"}, PHOTOS[1]]
     out = answer_question("我喝过咖啡吗", {"photos": photos, "knowledge": KNOWLEDGE}, generate=fake)
     assert out == {"answer": "喝过 [P1] [K1]", "cited_photo_ids": [1], "cited_knowledge_ids": ["ka"]}
-    assert len(sent["images"]) == 1
-    assert "[P4]（无图像）" in sent["prompt"]
+    assert sent["images"] == []
+    assert "[P1] 2024-03-01T10:00:00 | 中国上海市 | 喝咖啡" in sent["prompt"]
 
 
 def test_answer_question_raises_when_model_fails():
