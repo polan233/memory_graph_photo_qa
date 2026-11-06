@@ -139,3 +139,25 @@ def test_ensure_ask_index_skips_missing_baseline(ask_run):
     stats = ensure_ask_index(run_id, data_root=root)
     assert set(stats) == {"graph_units", "graph_unit_embeddings", "graph_knowledge"}
     assert stats["graph_knowledge"] == 2
+
+
+def test_graph_unit_vectors_second_read_skips_json(ask_run, monkeypatch):
+    from mgx.ask.index import ensure_ask_index, graph_unit_vectors
+    from mgx.ask.matrix_cache import clear_matrix_cache
+
+    run_id, root = ask_run
+    ensure_ask_index(run_id, data_root=root)
+    conn = connect_graph_db(_dbs(run_id, root)[0])
+    kinds = [("ai_semantic", "event"), ("alias", "event")]
+    first_keys, first_matrix = graph_unit_vectors(conn, kinds)
+    clear_matrix_cache()
+
+    def boom(*args, **kwargs):
+        raise AssertionError("json parse")
+
+    # Disk cache parses keys with stdlib json.loads; patch the embedding rebuild instead.
+    monkeypatch.setattr("mgx.ask.index._matrix", boom)
+    keys, matrix = graph_unit_vectors(conn, kinds)
+    assert list(keys) == list(first_keys)
+    assert matrix.shape == first_matrix.shape
+    conn.close()

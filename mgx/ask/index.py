@@ -10,6 +10,7 @@ from typing import Any, Iterable, Sequence
 
 import numpy as np
 
+from mgx.ask.matrix_cache import cached_matrix
 from mgx.baseline.store import connect_baseline_db
 from mgx.concurrency import thread_map
 from mgx.graph.common import TEXT_EMBED_MODEL, embed_texts
@@ -185,40 +186,61 @@ def top_scores(keys: list, matrix: np.ndarray, query_vecs: list[list[float]], li
 def graph_unit_vectors(
     conn: sqlite3.Connection, kinds: Sequence[tuple[str, str | None]], *, model: str = TEXT_EMBED_MODEL
 ) -> tuple[list[int], np.ndarray]:
-    clauses, params = [], []
-    for unit_type, alias_kind in kinds:
-        clauses.append("(u.unit_type=? AND u.alias_kind=?)" if alias_kind else "u.unit_type=?")
-        params += [unit_type, alias_kind] if alias_kind else [unit_type]
-    rows = conn.execute(
-        "SELECT u.photo_id, e.embedding_json FROM context_text_units u "
-        "JOIN context_text_embeddings e ON e.text_hash=u.text_hash AND e.model=? "
-        f"WHERE u.photo_id IS NOT NULL AND ({' OR '.join(clauses)})",
-        [model, *params],
-    ).fetchall()
-    return _matrix([(int(r[0]), r[1]) for r in rows])
+    name = "units-" + model + "-" + ",".join(f"{unit}|{kind or '-'}" for unit, kind in kinds)
+
+    def load():
+        clauses, params = [], []
+        for unit_type, alias_kind in kinds:
+            clauses.append("(u.unit_type=? AND u.alias_kind=?)" if alias_kind else "u.unit_type=?")
+            params += [unit_type, alias_kind] if alias_kind else [unit_type]
+        rows = conn.execute(
+            "SELECT u.photo_id, e.embedding_json FROM context_text_units u "
+            "JOIN context_text_embeddings e ON e.text_hash=u.text_hash AND e.model=? "
+            f"WHERE u.photo_id IS NOT NULL AND ({' OR '.join(clauses)})",
+            [model, *params],
+        ).fetchall()
+        return _matrix([(int(r[0]), r[1]) for r in rows])
+
+    return cached_matrix(conn, name, load)
 
 
 def baseline_field_vectors(
     conn: sqlite3.Connection, fields: Sequence[str], *, model: str = TEXT_EMBED_MODEL
 ) -> tuple[list[int], np.ndarray]:
-    rows = conn.execute(
-        f"SELECT photo_id, embedding_json FROM photo_field_embeddings WHERE model=? AND field IN ({_marks(fields)})",
-        [model, *fields],
-    ).fetchall()
-    return _matrix([(int(r[0]), r[1]) for r in rows])
+    name = "fields-" + model + "-" + ",".join(fields)
+
+    def load():
+        rows = conn.execute(
+            f"SELECT photo_id, embedding_json FROM photo_field_embeddings WHERE model=? AND field IN ({_marks(fields)})",
+            [model, *fields],
+        ).fetchall()
+        return _matrix([(int(r[0]), r[1]) for r in rows])
+
+    return cached_matrix(conn, name, load)
+
+
+def knowledge_matrix(
+    conn: sqlite3.Connection, knowledge_types: Sequence[str], *, model: str = TEXT_EMBED_MODEL
+) -> tuple[list, np.ndarray]:
+    name = "knowledge-" + model + "-" + ",".join(knowledge_types)
+
+    def load():
+        rows = conn.execute(
+            "SELECT k.id, e.embedding_json FROM akb_knowledge k "
+            "JOIN knowledge_embeddings e ON e.knowledge_id=k.id AND e.model=? "
+            f"WHERE k.knowledge_type IN ({_marks(knowledge_types)})",
+            [model, *knowledge_types],
+        ).fetchall()
+        return _matrix([(str(r[0]), r[1]) for r in rows])
+
+    return cached_matrix(conn, name, load)
 
 
 def search_knowledge(
     conn: sqlite3.Connection, knowledge_types: Sequence[str], query_vecs: list[list[float]], limit: int,
     *, min_score: float = 0.0, model: str = TEXT_EMBED_MODEL,
 ) -> list[dict]:
-    rows = conn.execute(
-        "SELECT k.id, e.embedding_json FROM akb_knowledge k "
-        "JOIN knowledge_embeddings e ON e.knowledge_id=k.id AND e.model=? "
-        f"WHERE k.knowledge_type IN ({_marks(knowledge_types)})",
-        [model, *knowledge_types],
-    ).fetchall()
-    scores = top_scores(*_matrix([(str(r[0]), r[1]) for r in rows]), query_vecs, limit)
+    scores = top_scores(*knowledge_matrix(conn, knowledge_types, model=model), query_vecs, limit)
     scores = {kid: score for kid, score in scores.items() if score >= min_score}
     if not scores:
         return []
