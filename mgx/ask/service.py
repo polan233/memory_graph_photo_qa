@@ -24,15 +24,24 @@ def _env_int(name: str, default: int) -> int:
     return int(os.getenv(name, str(default)))
 
 
+def _env_float(name: str, default: float) -> float:
+    return float(os.getenv(name, str(default)))
+
+
 def _retrieve(method: str, db_path: Path, plan: dict, qvec: dict) -> dict[str, Any]:
     photo_limit = _env_int("MGX_ASK_PHOTO_LIMIT", 8)
-    knowledge_limit = _env_int("MGX_ASK_KNOWLEDGE_LIMIT", 6)
+    knowledge_limit = _env_int("MGX_ASK_KNOWLEDGE_LIMIT", 8)
+    knowledge_min_score = _env_float("MGX_ASK_KNOWLEDGE_MIN_SCORE", 0.55)
     if method == "graph":
         return graph_evidence(
             db_path, plan, qvec, photo_limit=photo_limit,
             expand_limit=_env_int("MGX_ASK_EXPAND_LIMIT", 4), knowledge_limit=knowledge_limit,
+            knowledge_min_score=knowledge_min_score,
         )
-    return baseline_evidence(db_path, plan, qvec, photo_limit=photo_limit, knowledge_limit=knowledge_limit)
+    return baseline_evidence(
+        db_path, plan, qvec, photo_limit=photo_limit, knowledge_limit=knowledge_limit,
+        knowledge_min_score=knowledge_min_score,
+    )
 
 
 _DB_NAMES = {"graph": "graph.db", "baseline": "baseline.db"}

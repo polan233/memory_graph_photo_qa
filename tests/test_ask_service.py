@@ -33,6 +33,7 @@ def test_ask_returns_two_panels_and_logs(run):
     left, right = out["panels"]
     assert [(p["photo_id"], p["expanded"]) for p in left["photos"]] == [(1, False), (4, True)]
     assert left["photos"][0]["url"] == f"/media/{run[0]}/photo/1"
+    assert [k["id"] for k in left["knowledge"]] == ["k_pat"]
     assert left["cited_knowledge_ids"] == ["k_pat"] and right["cited_knowledge_ids"] == ["b_omni"]
     assert [p["photo_id"] for p in right["photos"]] == [1]
     assert left["error"] is None and right["error"] is None

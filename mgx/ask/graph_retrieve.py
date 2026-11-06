@@ -148,6 +148,7 @@ def graph_evidence(
     photo_limit: int,
     expand_limit: int,
     knowledge_limit: int,
+    knowledge_min_score: float = 0.0,
 ) -> dict[str, Any]:
     conn = connect_graph_db(db_path)
     try:
@@ -161,7 +162,9 @@ def graph_evidence(
         details = _photo_details(conn, [p["photo_id"] for p in photos])
         photos = [{**p, **details.get(p["photo_id"], {})} for p in photos]
         main_vecs = [qvec[t] for t in domain_queries(plan)["main"]]
-        knowledge = search_knowledge(conn, GRAPH_KNOWLEDGE_TYPES, main_vecs, knowledge_limit)
+        knowledge = search_knowledge(
+            conn, GRAPH_KNOWLEDGE_TYPES, main_vecs, knowledge_limit, min_score=knowledge_min_score
+        )
     finally:
         conn.close()
     return {"photos": photos, "knowledge": knowledge, "domain_hits": {d: len(h) for d, h in hits.items()}}

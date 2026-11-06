@@ -210,7 +210,7 @@ def baseline_field_vectors(
 
 def search_knowledge(
     conn: sqlite3.Connection, knowledge_types: Sequence[str], query_vecs: list[list[float]], limit: int,
-    *, model: str = TEXT_EMBED_MODEL,
+    *, min_score: float = 0.0, model: str = TEXT_EMBED_MODEL,
 ) -> list[dict]:
     rows = conn.execute(
         "SELECT k.id, e.embedding_json FROM akb_knowledge k "
@@ -219,6 +219,7 @@ def search_knowledge(
         [model, *knowledge_types],
     ).fetchall()
     scores = top_scores(*_matrix([(str(r[0]), r[1]) for r in rows]), query_vecs, limit)
+    scores = {kid: score for kid, score in scores.items() if score >= min_score}
     if not scores:
         return []
     meta = {str(r[0]): r for r in conn.execute(

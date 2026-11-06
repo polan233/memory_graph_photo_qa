@@ -114,6 +114,9 @@ def test_search_knowledge_filters_types(ask_run):
     assert graph[0]["score"] == pytest.approx(1.0, abs=1e-3)
     base = search_knowledge(connect_baseline_db(baseline_path), BASELINE_KNOWLEDGE_TYPES, [query], 6)
     assert [k["id"] for k in base] == ["b_omni"]
+    assert [k["id"] for k in search_knowledge(
+        connect_graph_db(graph_path), GRAPH_KNOWLEDGE_TYPES, [query], 8, min_score=0.55
+    )] == ["k_pat"]
 
 
 def test_top_scores_takes_max_over_queries_and_keys():
