@@ -11,12 +11,12 @@
 | 模块 | 作用 |
 | --- | --- |
 | `make_plan`（`mgx/ask/plan.py:77`） | 一次文本调用，拆成主查询、2–3 条改写、字段子查询、时间范围、人名。解析失败时整句当主查询，`plan_fallback=true` |
-| `ensure_ask_index`（`mgx/ask/index.py:139`） | 补检索向量。提问时也会调；大 run 先跑 `scripts/build_ask_index.py` |
-| `graph_evidence`（`mgx/ask/graph_retrieve.py:143`） | 只读 `graph.db`：字段域、交叉选片、沿边扩展、`pattern` 与图谱滑窗知识 |
+| `ensure_ask_index`（`mgx/ask/index.py:140`） | 补检索向量。提问时也会调；大 run 先跑 `scripts/build_ask_index.py` |
+| `graph_evidence`（`mgx/ask/graph_retrieve.py:163`） | 只读 `graph.db`：字段域、交叉选片、沿边扩展、`pattern` 与图谱滑窗知识 |
 | `baseline_evidence`（`mgx/ask/baseline_retrieve.py:59`） | 只读 `baseline.db`：`photo_info` 字段域、交叉选片、`omniquery` 知识。不沿边扩展，不读行政区字典 |
 | `select_photos`（`mgx/ask/select.py:8`） | 包 `cross_select_photos`，`nl_key="main"` |
 | `answer_question`（`mgx/ask/answer.py`） | 两边同一份提示词，`qwen3.8-flash` 且关闭思考。只把照片的时间、地点、描述文字送进模型，不附图像。无关照片和知识不写、不引用；只答所问；先一句直接回答，必要时再不超过三句，全文不超过 150 字。引用 `[P照片id]`、`[K序号]` |
-| `ask`（`mgx/ask/service.py:68`） | 拆解 → 补索引 → 两栏 `thread_map` 并发 → 写日志。唯一的异常捕获在 `_panel`（`:45`） |
+| `ask`（`mgx/ask/service.py:77`） | 拆解 → 补索引 → 两栏 `thread_map` 并发 → 写日志。唯一的异常捕获在 `_panel`（`:54`） |
 | `assign_slots`（`mgx/ask/log.py:12`） | 现在固定左 `graph`、右 `baseline`。以后左右随机或单盲只改这里 |
 | `api_ask`（`mgx/api/app.py:317`） | `POST /api/runs/<run_id>/ask`。空问题 400；没有 `run_manifest.json` 则 404；非对象 JSON 当空问题 |
 
@@ -28,12 +28,12 @@
 
 不改已有列、边和挖掘写入。
 
-- `graph.db`：`context_units_from_node` 增加 `environment`（一条）和 `ocr`（`text_blocks` 每行一条）。老 run 由 `backfill_graph_units`（`index.py:43`）只插入缺的这两种，不调用 `refresh_context_text_units_for_nodes`（那个会按节点删掉全部单元，包括挖掘写的 `alias`）。新表 `knowledge_embeddings`，文本是标题加换行加摘要。
+- `graph.db`：`context_units_from_node` 增加 `environment`（一条）和 `ocr`（`text_blocks` 每行一条）。老 run 由 `backfill_graph_units`（`index.py:44`）只插入缺的这两种，不调用 `refresh_context_text_units_for_nodes`（那个会按节点删掉全部单元，包括挖掘写的 `alias`）。新表 `knowledge_embeddings`，文本是标题加换行加摘要。
 - `baseline.db`：`photo_field_embeddings`（`caption`、`activity`、`environment`、`object`、`fuzzy_time`、`fuzzy_location`、`address_full`、`ocr`）和同结构的 `knowledge_embeddings`。
 - 向量按 `(text_hash, model)` 补算。知识行删了或标题摘要都空时才删对应向量；其他类型的向量不动。
 - 提问读取的向量矩阵缓存在 run 目录的 `ask_matrices/`，由 `scripts/build_ask_index.py` 预热；库文件的 mtime 或大小变化后重新构建。
 
-字段域：主查询和改写打在图谱的事件单元 / baseline 的 `caption` 上。其余字段各查各的。地点在图谱侧复用 `nl.py` 的 `_addr_hits`；baseline 只用 `fuzzy_location` 和 `address_full` 的文本向量。人名只在图谱侧，对上人脸聚类名（如「人物#1」）才命中。
+字段域：主查询和改写打在图谱的事件单元 / baseline 的 `caption` 上。其余字段各查各的。图谱地点域用 `mgx/ask/graph_retrieve.py` 的 `location_hits`：先用 `_place_match` 比对 address 单元文本，命中的照片记 1.0；都没有命中时，用已经算好的查询向量对 address 单元和 `alias`/`location` 单元做余弦，取前 30。Retrieve 页仍用 `_addr_hits`。baseline 只用 `fuzzy_location` 和 `address_full` 的文本向量。人名只在图谱侧，对上人脸聚类名（如「人物#1」）才命中。
 
 ## 回答怎么显示
 
@@ -73,12 +73,12 @@ python scripts/run_server.py --port 5050
 - 扩展有时补进同一地点的相邻照片（东京晴空塔、5 月 17 日森林公园），回答因此多写出几处。
 - 扩展也会带进无关照片（咖啡题的烧肉菜单、荣誉证书）。回答没引用，但它们占展示位。
 - 咖啡题 baseline 选中了咖啡车 538，图谱的选片和扩展都没有。
-- 一次提问大约一到两分钟：拆解 16–20 秒，检索 1.5–10 秒，每栏回答 35–81 秒。
+- 2026-10-17 附图像作答的测量：一次提问大约一到两分钟，拆解 16–20 秒，检索 1.5–10 秒，每栏回答 35–81 秒。这是当时的图像回答耗时，现行路径只看照片文字。
 - 拆解温度沿用 `QwenEngine` 的 0.3。同一题问两次，拆解和选片可以不同。同一次提问里两边共用这一次拆解。
 
 ## File Locations
 
-- `mgx/ask/`：`plan.py`、`index.py`、`select.py`、`graph_retrieve.py`、`baseline_retrieve.py`、`answer.py`、`log.py`、`service.py`
+- `mgx/ask/`：`plan.py`、`index.py`、`matrix_cache.py`、`warm.py`、`select.py`、`graph_retrieve.py`、`baseline_retrieve.py`、`answer.py`、`log.py`、`service.py`
 - `scripts/build_ask_index.py`
 - `mgx/api/app.py` 的 `api_ask`
 - `web/index.html`、`web/app.js`、`web/markdown.js`、`web/style.css`、`web/vendor/`

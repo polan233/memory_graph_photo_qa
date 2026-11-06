@@ -6,7 +6,7 @@
 
 1. 页签把 `{question}` POST 到 `/api/runs/<run_id>/ask`（`web/app.js` 的 Ask 表单）。
 2. `api_ask`（`mgx/api/app.py:317`）要求问题非空，并且该 run 有 `run_manifest.json`。`.`、`..` 通不过。
-3. `ask`（`mgx/ask/service.py:68`）调 `make_plan`。模型把问题拆成 `main_query`、`paraphrases`、`fields`（event、environment、objects、fuzzy_time、location、text）、`time_range`、`people`。10 次都解析失败时，整句问题当主查询。
+3. `ask`（`mgx/ask/service.py:77`）调 `make_plan`。模型把问题拆成 `main_query`、`paraphrases`、`fields`（event、environment、objects、fuzzy_time、location、text）、`time_range`、`people`。10 次都解析失败时，整句问题当主查询。
 4. `ensure_ask_index` 补两个库里缺的检索向量。库不存在就跳过这一侧。
 5. 主查询、改写和各字段子查询各嵌一次向量（同文本只算一次，10 条一批）。
 6. 两栏并发，各自打开自己的库：
