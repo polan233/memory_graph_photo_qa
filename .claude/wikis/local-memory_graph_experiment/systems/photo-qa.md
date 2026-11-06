@@ -31,6 +31,7 @@
 - `graph.db`：`context_units_from_node` 增加 `environment`（一条）和 `ocr`（`text_blocks` 每行一条）。老 run 由 `backfill_graph_units`（`index.py:43`）只插入缺的这两种，不调用 `refresh_context_text_units_for_nodes`（那个会按节点删掉全部单元，包括挖掘写的 `alias`）。新表 `knowledge_embeddings`，文本是标题加换行加摘要。
 - `baseline.db`：`photo_field_embeddings`（`caption`、`activity`、`environment`、`object`、`fuzzy_time`、`fuzzy_location`、`address_full`、`ocr`）和同结构的 `knowledge_embeddings`。
 - 向量按 `(text_hash, model)` 补算。知识行删了或标题摘要都空时才删对应向量；其他类型的向量不动。
+- 提问读取的向量矩阵缓存在 run 目录的 `ask_matrices/`，由 `scripts/build_ask_index.py` 预热；库文件的 mtime 或大小变化后重新构建。
 
 字段域：主查询和改写打在图谱的事件单元 / baseline 的 `caption` 上。其余字段各查各的。地点在图谱侧复用 `nl.py` 的 `_addr_hits`；baseline 只用 `fuzzy_location` 和 `address_full` 的文本向量。人名只在图谱侧，对上人脸聚类名（如「人物#1」）才命中。
 

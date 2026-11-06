@@ -161,3 +161,16 @@ def test_graph_unit_vectors_second_read_skips_json(ask_run, monkeypatch):
     assert list(keys) == list(first_keys)
     assert matrix.shape == first_matrix.shape
     conn.close()
+
+
+def test_warm_ask_matrices_writes_npz(ask_run):
+    from mgx.ask.index import ensure_ask_index
+    from mgx.ask.warm import warm_ask_matrices
+
+    run_id, root = ask_run
+    ensure_ask_index(run_id, data_root=root)
+    stats = warm_ask_matrices(run_id, data_root=root)
+    assert stats["graph"] >= 1
+    assert stats["baseline"] >= 1
+    files = list((run_dir(run_id, data_root=root) / "ask_matrices").glob("*.npz"))
+    assert files

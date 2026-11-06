@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from mgx.ask.index import ensure_ask_index
+from mgx.ask.warm import warm_ask_matrices
 from mgx.config import DATA_ROOT
 
 
@@ -20,8 +21,12 @@ def main() -> int:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--data-root", type=Path, default=DATA_ROOT)
     args = parser.parse_args()
-    stats = ensure_ask_index(args.run_id, data_root=args.data_root.expanduser().resolve())
-    print(" ".join(f"{k}={v}" for k, v in stats.items()) or "no graph.db or baseline.db")
+    root = args.data_root.expanduser().resolve()
+    stats = ensure_ask_index(args.run_id, data_root=root)
+    warmed = warm_ask_matrices(args.run_id, data_root=root)
+    parts = [f"{k}={v}" for k, v in stats.items()]
+    parts += [f"warm_{k}={v}" for k, v in warmed.items()]
+    print(" ".join(parts) or "no graph.db or baseline.db")
     return 0
 
 
