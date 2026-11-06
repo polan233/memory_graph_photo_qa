@@ -13,7 +13,7 @@ from mgx.ask.plan import domain_queries
 from mgx.ask.select import select_photos
 from mgx.graph.schema import NODE_TYPE_MEMORY, connect_graph_db
 from mgx.mining.labels import photo_persons
-from mgx.retrieve.nl import _addr_hits, _time_struct_hits
+from mgx.retrieve.nl import _place_match, _time_struct_hits
 
 DOMAIN_LIMIT = 30
 SEED_COUNT = 5
@@ -55,11 +55,31 @@ def people_hits(conn: sqlite3.Connection, names: list[str]) -> dict[int, float]:
     return {pid: 1.0 for pid, labels in photo_persons(conn).items() if wanted & {_squash(label) for label in labels}}
 
 
+_ADDRESS_KINDS = [("address", None), ("alias", "location")]
+
+
+def location_hits(conn: sqlite3.Connection, address: str, vec: list[float]) -> dict[int, float]:
+    text = (address or "").strip()
+    if not text:
+        return {}
+    lexical = {
+        int(pid)
+        for pid, unit in conn.execute(
+            "SELECT photo_id, text FROM context_text_units WHERE photo_id IS NOT NULL AND unit_type = 'address'"
+        )
+        if _place_match(text, unit)
+    }
+    if lexical:
+        return {pid: 1.0 for pid in lexical}
+    keys, matrix = graph_unit_vectors(conn, _ADDRESS_KINDS)
+    return top_scores(keys, matrix, [vec], DOMAIN_LIMIT)
+
+
 def graph_domains(conn: sqlite3.Connection, plan: dict[str, Any], qvec: dict[str, list[float]]) -> dict[str, dict[int, float]]:
     hits: dict[str, dict[int, float]] = {}
     for domain, texts in domain_queries(plan).items():
         if domain == "location":
-            hits[domain] = _addr_hits(conn, texts[0])
+            hits[domain] = location_hits(conn, texts[0], qvec[texts[0]])
         else:
             keys, matrix = graph_unit_vectors(conn, _UNIT_KINDS[domain])
             hits[domain] = top_scores(keys, matrix, [qvec[t] for t in texts], DOMAIN_LIMIT)

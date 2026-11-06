@@ -79,3 +79,20 @@ def test_person_edge_pairs_take_max_weight(ask_run):
     out = expand_by_edges(conn, [1], domains=["people"], exclude={1}, allowed=None, limit=4)
     assert out == [{"photo_id": 3, "matched_domains": {}, "expanded": True, "expand_score": 0.95,
                     "via": [{"edge": "person_edge", "from_photo_id": 1, "weight": 0.95}]}]
+
+
+def test_location_domain_does_not_embed_again(ask_run, ask_embed):
+    from mgx.ask.graph_retrieve import graph_domains
+
+    path, plan, qvec = _setup(ask_run, {"main_query": "照片", "fields": {"location": "上海"}})
+    before = len(ask_embed)
+    hits = graph_domains(connect_graph_db(path), plan, qvec)
+    assert len(ask_embed) == before
+    assert set(hits["location"]) == {1, 4}
+    assert hits["location"][1] == 1.0
+
+    path, plan, qvec = _setup(ask_run, {"main_query": "照片", "fields": {"location": "京都"}})
+    before = len(ask_embed)
+    hits = graph_domains(connect_graph_db(path), plan, qvec)
+    assert len(ask_embed) == before
+    assert hits["location"]
