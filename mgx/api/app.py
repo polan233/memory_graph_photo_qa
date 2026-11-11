@@ -8,6 +8,7 @@ from typing import Any
 
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
+from mgx.api.study import study_bp
 from mgx.ask.service import ask
 from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
 from mgx.graph.viz import expand_graph, graph_stats
@@ -347,6 +348,7 @@ def create_app(*, data_root: Path | None = None) -> Flask:
             }
         )
 
+    app.register_blueprint(study_bp)
     return app
 
 
