@@ -14,7 +14,7 @@ from mgx.ask.baseline_retrieve import baseline_evidence
 from mgx.ask.graph_retrieve import graph_evidence
 from mgx.ask.index import embed_unique, ensure_ask_index
 from mgx.ask.log import append_log, assign_slots, log_record
-from mgx.ask.plan import make_plan, query_texts
+from mgx.ask.plan import make_plan_call, query_texts
 from mgx.concurrency import thread_map
 from mgx.config import DATA_ROOT
 from mgx.photo_io.manifest import run_dir
@@ -28,19 +28,26 @@ def _env_float(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
 
 
+def retrieval_params() -> dict[str, Any]:
+    return {
+        "photo_limit": _env_int("MGX_ASK_PHOTO_LIMIT", 8),
+        "knowledge_limit": _env_int("MGX_ASK_KNOWLEDGE_LIMIT", 8),
+        "expand_limit": _env_int("MGX_ASK_EXPAND_LIMIT", 4),
+        "knowledge_min_score": _env_float("MGX_ASK_KNOWLEDGE_MIN_SCORE", 0.55),
+    }
+
+
 def _retrieve(method: str, db_path: Path, plan: dict, qvec: dict) -> dict[str, Any]:
-    photo_limit = _env_int("MGX_ASK_PHOTO_LIMIT", 8)
-    knowledge_limit = _env_int("MGX_ASK_KNOWLEDGE_LIMIT", 8)
-    knowledge_min_score = _env_float("MGX_ASK_KNOWLEDGE_MIN_SCORE", 0.55)
+    params = retrieval_params()
     if method == "graph":
         return graph_evidence(
-            db_path, plan, qvec, photo_limit=photo_limit,
-            expand_limit=_env_int("MGX_ASK_EXPAND_LIMIT", 4), knowledge_limit=knowledge_limit,
-            knowledge_min_score=knowledge_min_score,
+            db_path, plan, qvec, photo_limit=params["photo_limit"],
+            expand_limit=params["expand_limit"], knowledge_limit=params["knowledge_limit"],
+            knowledge_min_score=params["knowledge_min_score"],
         )
     return baseline_evidence(
-        db_path, plan, qvec, photo_limit=photo_limit, knowledge_limit=knowledge_limit,
-        knowledge_min_score=knowledge_min_score,
+        db_path, plan, qvec, photo_limit=params["photo_limit"], knowledge_limit=params["knowledge_limit"],
+        knowledge_min_score=params["knowledge_min_score"],
     )
 
 
@@ -81,17 +88,18 @@ def ask(
     data_root: Path | None = None,
     plan_invoke: Optional[Callable[[str], Any]] = None,
     generate: Optional[Generate] = None,
+    slots: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     root = Path(data_root or DATA_ROOT).expanduser().resolve()
     rdir = run_dir(run_id, data_root=root)
     query_id = str(uuid.uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
     start = time.perf_counter()
-    plan = make_plan(question, invoke=plan_invoke)
+    plan, plan_call = make_plan_call(question, invoke=plan_invoke)
     plan_ms = _ms(start)
     ensure_ask_index(run_id, data_root=root)
     qvec = embed_unique(query_texts(plan))
-    slots = assign_slots(query_id)
+    slots = slots or assign_slots(query_id)
     panels = thread_map(
         lambda method: _panel(method, run_id, rdir, question, plan, qvec, generate), list(slots.values()), workers=2
     )
@@ -101,6 +109,7 @@ def ask(
         "question": question,
         "plan": plan,
         "plan_ms": plan_ms,
+        "plan_call": plan_call,
         "panels": [{"slot": slot, **panel} for slot, panel in zip(slots, panels)],
     }
     append_log(rdir, log_record(result))

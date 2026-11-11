@@ -70,3 +70,29 @@ def test_plan_fallback_still_answers(run):
     assert all(p["error"] is None for p in out["panels"])
     _ask(run)
     assert len(_log_lines(run)) == 2
+
+
+def test_ask_accepts_slots_and_exposes_calls(run):
+    result = _ask(run, slots={"left": "baseline", "right": "graph"})
+    assert [p["method"] for p in result["panels"]] == ["baseline", "graph"]
+    assert result["plan_call"]["prompt"].endswith("问题：我在上海喝过咖啡吗\n")
+    assert result["plan_call"]["raw"] == PLAN
+    assert result["plan_call"]["model"]
+    for panel in result["panels"]:
+        assert "照片：" in panel["prompt"]
+        assert panel["raw_reply"] == "在上海喝过咖啡 [P1][K1]"
+        assert panel["model"]
+    line = json.loads(_log_lines(run)[-1])
+    assert line["slots"] == {"left": "baseline", "right": "graph"}
+    assert "plan_call" not in line
+    for panel in line["panels"].values():
+        assert not {"prompt", "raw_reply", "model"} & panel.keys()
+
+
+def test_retrieval_params_reads_env(monkeypatch):
+    from mgx.ask.service import retrieval_params
+
+    monkeypatch.setenv("MGX_ASK_EXPAND_LIMIT", "2")
+    params = retrieval_params()
+    assert params["expand_limit"] == 2
+    assert set(params) == {"photo_limit", "knowledge_limit", "expand_limit", "knowledge_min_score"}

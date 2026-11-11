@@ -59,7 +59,12 @@ def test_answer_question_sends_text_only():
 
     photos = [{**PHOTOS[0], "image_path": "/tmp/does-not-matter.jpg"}, PHOTOS[1]]
     out = answer_question("我喝过咖啡吗", {"photos": photos, "knowledge": KNOWLEDGE}, generate=fake)
-    assert out == {"answer": "喝过 [P1] [K1]", "cited_photo_ids": [1], "cited_knowledge_ids": ["ka"]}
+    assert out["answer"] == "喝过 [P1] [K1]"
+    assert out["cited_photo_ids"] == [1]
+    assert out["cited_knowledge_ids"] == ["ka"]
+    assert out["raw_reply"] == " 喝过 [P1] [K1] "
+    assert out["prompt"] == sent["prompt"]
+    assert out["model"] == ask_answer_model()
     assert sent["images"] == []
     assert "[P1] 2024-03-01T10:00:00 | 中国上海市 | 喝咖啡" in sent["prompt"]
 

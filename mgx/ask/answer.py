@@ -71,8 +71,16 @@ def default_generate(prompt: str, images: list[str]) -> Optional[str]:
 
 def answer_question(question: str, evidence: dict[str, Any], *, generate: Optional[Generate] = None) -> dict[str, Any]:
     photos, knowledge = evidence["photos"], evidence["knowledge"]
-    reply = (generate or default_generate)(build_prompt(question, photos, knowledge), [])
+    prompt = build_prompt(question, photos, knowledge)
+    reply = (generate or default_generate)(prompt, [])
     if reply is None:
         raise RuntimeError("answer model call failed")
     cited_photos, cited_knowledge = parse_citations(reply, photos, knowledge)
-    return {"answer": reply.strip(), "cited_photo_ids": cited_photos, "cited_knowledge_ids": cited_knowledge}
+    return {
+        "answer": reply.strip(),
+        "cited_photo_ids": cited_photos,
+        "cited_knowledge_ids": cited_knowledge,
+        "prompt": prompt,
+        "raw_reply": reply,
+        "model": ask_answer_model(),
+    }

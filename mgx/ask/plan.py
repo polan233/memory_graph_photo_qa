@@ -74,12 +74,16 @@ def parse_plan(raw: Any, question: str) -> dict[str, Any]:
     }
 
 
-def make_plan(question: str, *, invoke: Optional[Callable[[str], Any]] = None) -> dict[str, Any]:
+def make_plan_call(question: str, *, invoke: Optional[Callable[[str], Any]] = None) -> tuple[dict[str, Any], dict[str, Any]]:
     prompt = PLAN_PROMPT.replace("{today}", date.today().isoformat()).replace("{question}", question.strip())
-    call = invoke or (lambda p: invoke_json_with_backoff(
-        QwenEngine(model_name=ask_plan_model(), enable_thinking=False), p
-    ))
-    return parse_plan(call(prompt), question)
+    model = ask_plan_model()
+    call = invoke or (lambda p: invoke_json_with_backoff(QwenEngine(model_name=model, enable_thinking=False), p))
+    raw = call(prompt)
+    return parse_plan(raw, question), {"model": model, "prompt": prompt, "raw": raw}
+
+
+def make_plan(question: str, *, invoke: Optional[Callable[[str], Any]] = None) -> dict[str, Any]:
+    return make_plan_call(question, invoke=invoke)[0]
 
 
 def domain_queries(plan: dict[str, Any]) -> dict[str, list[str]]:
