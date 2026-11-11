@@ -1,0 +1,100 @@
+import json
+
+import pytest
+
+from mgx.study import view
+from mgx.study.store import fold
+
+BANNED = ("graph", "baseline", "omniquery", "knowledge_type", "method")
+
+PANEL = {
+    "method": "graph", "answer": "去过 [P1][K1]", "error": None,
+    "photos": [{"photo_id": 1, "expanded": False, "time": {"absolute": "X"}, "location": {"full": "Y"}, "text": "t"},
+               {"photo_id": 2, "expanded": True, "via": [{"edge": "address_edge", "from_photo_id": 1}]}],
+    "knowledge": [{"id": "k1", "knowledge_type": "pattern", "title": "t", "summary": "s"}],
+    "cited_photo_ids": [1], "cited_knowledge_ids": ["k1"],
+}
+META = {1: {"time": "2024:05:01 10:00:00", "location": "RUNDB上海"}, 2: {"time": None, "location": None}}
+
+
+def test_build_display_is_blind_and_uses_run_db():
+    d = view.build_display(PANEL, META, "run1")
+    assert d["photos"][0] == {"photo_id": 1, "url": "/media/run1/photo/1", "time": "2024:05:01 10:00:00", "location": "RUNDB上海", "cited": True}
+    assert d["photos"][1]["cited"] is False and d["knowledge_count"] == 1 and d["failed"] is False
+    text = json.dumps(d, ensure_ascii=False)
+    assert not any(word in text for word in BANNED)
+
+
+def test_failed_panel_hides_error():
+    d = view.build_display({**PANEL, "error": "baseline.db not found", "answer": ""}, META, "run1")
+    assert d["failed"] is True and d["answer"] == "" and "baseline" not in json.dumps(d)
+
+
+def _events():
+    disp = view.build_display(PANEL, META, "run1")
+    return [
+        {"seq": 1, "ts": "t1", "type": "session_created", "session_id": "P01-20261111-090000", "participant_id": "P01", "note": "", "run_id": "run1", "seed": 1},
+        {"seq": 2, "ts": "t2", "type": "session_started"},
+        {"seq": 3, "ts": "t3", "type": "question_submitted", "turn": 1, "question": "q"},
+        {"seq": 4, "ts": "t4", "type": "answer_shown", "turn": 1, "answer_index": 0,
+         "slots": {"left": "baseline", "right": "graph"}, "methods": {"graph": PANEL, "baseline": PANEL},
+         "display": {"left": disp, "right": disp}},
+        {"seq": 5, "ts": "t5", "type": "rating_changed", "turn": 1, "field": "upa", "slot": "right", "value": 5},
+        {"seq": 6, "ts": "t6", "type": "rating_changed", "turn": 1, "field": "preference", "slot": None, "value": "left"},
+    ]
+
+
+def test_participant_view_maps_to_labels_and_is_blind():
+    v = view.participant_view(fold(_events()))
+    cur = v["current"]
+    assert cur["status"] == "answered" and set(cur["panels"]) == {"A", "B"}
+    assert cur["draft"]["B"]["upa"] == 5 and cur["draft"]["preference"] == "A"
+    assert v["completed"] == 0 and v["skipped"] == 0
+    assert not any(word in json.dumps(v, ensure_ascii=False) for word in BANNED)
+
+
+def test_photo_meta_reads_run_db(tmp_path):
+    from mgx.photo_io.db import connect_run_db, upsert_photo
+
+    db = tmp_path / "run.db"
+    conn = connect_run_db(db)
+    upsert_photo(conn, photo_id=1, path="/x/p1.jpg", jpeg_path=None, exif_time="2024:05:01 10:00:00",
+                 address_full="上海市", address_nearest_poi=None, embedding_json=None)
+    conn.commit()
+    conn.close()
+    meta = view.photo_meta(db, [1, 7])
+    assert meta == {1: {"time": "2024:05:01 10:00:00", "location": "上海市"}, 7: None}
+    assert view.photo_meta(tmp_path / "missing.db", [1]) == {1: None}
+
+
+def test_parse_rating_and_ratings():
+    assert view.parse_rating("upa", "A", 3) == ("upa", "left", 3)
+    assert view.parse_rating("preference", None, "B") == ("preference", None, "right")
+    assert view.parse_rating("comment", None, "  ok ") == ("comment", None, "ok")
+    for bad in (("upa", "C", 3), ("upc", "A", 6), ("upa", "A", "3"), ("preference", None, "left"), ("x", None, 1)):
+        with pytest.raises(ValueError):
+            view.parse_rating(*bad)
+    full = {"A": {"upa": 4, "upc": 3}, "B": {"upa": 2, "upc": 5}, "preference": "tie"}
+    assert view.parse_ratings(full) == {"left": {"upa": 4, "upc": 3}, "right": {"upa": 2, "upc": 5}, "preference": "tie", "comment": ""}
+    with pytest.raises(ValueError):
+        view.parse_ratings({"A": {"upa": 4}, "B": {"upa": 2, "upc": 5}, "preference": "tie"})
+
+
+def test_parse_rating_rejects_bools_and_long_comment():
+    with pytest.raises(ValueError):
+        view.parse_rating("upa", "A", True)
+    with pytest.raises(ValueError):
+        view.parse_rating("comment", None, "x" * 2001)
+
+
+def test_participant_view_counts_and_asking_panels():
+    events = _events() + [
+        {"seq": 7, "ts": "t7", "type": "turn_submitted", "turn": 1, "rate_ms": 1, "ratings": {}},
+        {"seq": 8, "ts": "t8", "type": "question_submitted", "turn": 2, "question": "q2"},
+        {"seq": 9, "ts": "t9", "type": "answer_shown", "turn": 2, "answer_index": 1, "slots": {}, "display": {}},
+        {"seq": 10, "ts": "t10", "type": "turn_skipped", "turn": 2, "reason": "typo", "note": ""},
+        {"seq": 11, "ts": "t11", "type": "question_submitted", "turn": 3, "question": "q3"},
+    ]
+    v = view.participant_view(fold(events))
+    assert v["completed"] == 1 and v["skipped"] == 1
+    assert v["current"]["status"] == "asking" and v["current"]["panels"] is None
