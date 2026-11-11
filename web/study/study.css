@@ -1,0 +1,268 @@
+/* #9b2c2c matches .ask-error in style.css; that red is not a variable. */
+.participant .banner {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  background: #9b2c2c;
+  color: var(--card);
+  padding: 0.65rem 1.25rem;
+}
+
+.participant .banner[hidden],
+.participant .lightbox[hidden],
+.participant .skip[hidden] { display: none; }
+
+.participant .loading,
+.participant .thanks {
+  margin: 4rem auto;
+  max-width: 36rem;
+  text-align: center;
+  font-size: 1.2rem;
+}
+
+.participant .intro {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+}
+
+.participant .intro h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+  letter-spacing: 0.02em;
+}
+
+.participant .lead,
+.participant .note { line-height: 1.7; }
+
+.participant .note,
+.participant .meta,
+.participant .wait-msg,
+.participant .hint { color: var(--muted); }
+
+.participant h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
+
+.participant .scale-block table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.participant .scale-block th,
+.participant .scale-block td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.5;
+}
+
+.participant .scale-block th {
+  width: 2.5rem;
+  color: var(--accent);
+}
+
+.participant .intro > button { margin-top: 1.25rem; }
+
+.participant header .count { margin: 0; flex: 1; }
+
+.participant .stage { padding: 1rem 1.25rem 6.5rem; }
+
+.participant .question { font-weight: 600; margin: 0 0 0.75rem; }
+
+.participant .answers,
+.participant .rating-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.participant .wait,
+.participant .rating-card,
+.participant .skip,
+.participant .rubric {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.9rem 1rem;
+}
+
+.participant .rating { margin-top: 1rem; }
+
+.participant .rating-card h3 { margin: 0 0 0.4rem; font-size: 1rem; }
+
+.participant .score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.35rem 0;
+}
+
+.participant .score-name { font-size: 0.92rem; }
+
+.participant .scale { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+
+.participant .scale label {
+  position: relative;
+  margin: 0;
+  cursor: pointer;
+}
+
+.participant .scale input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.participant .scale span {
+  display: inline-flex;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.participant .scale input:checked + span {
+  background: var(--accent);
+  color: var(--card);
+  border-color: var(--accent);
+}
+
+.participant .scale label:focus-within span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.participant .pref { margin-top: 1rem; }
+
+.participant .pref-title { margin: 0 0 0.5rem; }
+
+.participant .choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.participant button.choice,
+.participant button.ghost {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.participant button.choice[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--card);
+  border-color: var(--accent);
+}
+
+.participant button:disabled { opacity: 0.55; cursor: default; }
+
+.participant button:focus-visible,
+.participant textarea:focus-visible,
+.participant input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.participant .comment-label { margin: 0.9rem 0 0.35rem; }
+
+.participant textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.5rem 0.75rem;
+  resize: vertical;
+}
+
+.participant .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.participant .rubric { margin-top: 1rem; }
+
+.participant .rubric summary { cursor: pointer; }
+
+.participant .skip { margin-top: 0.75rem; }
+
+.participant .skip p { margin: 0 0 0.4rem; }
+
+.participant .skip label { display: flex; margin: 0.3rem 0; }
+
+.participant .skip textarea { margin: 0.4rem 0; }
+
+.participant .grid figure { cursor: zoom-in; }
+
+.participant .grid figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.3rem;
+  word-break: break-word;
+}
+
+.participant .pid { color: var(--accent); font-weight: 600; }
+
+.participant .grid img { height: 120px; }
+
+.participant .cite[data-ref^="K"] {
+  background: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+
+.participant .lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: color-mix(in srgb, var(--ink) 72%, transparent);
+}
+
+.participant .lightbox figure {
+  margin: 0;
+  max-width: min(92vw, 1100px);
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.75rem;
+}
+
+.participant .lightbox img {
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+  object-fit: contain;
+  margin: 0 auto;
+  background: var(--bg);
+}
+
+.participant .lightbox figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.6rem;
+  word-break: break-word;
+}
+
+.participant .lightbox strong { color: var(--accent); }
+
+.participant .ask-bar { z-index: 30; }
+.participant .ask-bar button:disabled { cursor: wait; }
+
+@media (max-width: 899px) {
+  .participant .answers,
+  .participant .rating-grid { grid-template-columns: 1fr; }
+
+  .participant .score-row { flex-wrap: wrap; }
+}
