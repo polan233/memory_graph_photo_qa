@@ -1,9 +1,35 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<title>实验回放</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>实验回放</title>
+  <link rel="stylesheet" href="/web/style.css">
+  <link rel="stylesheet" href="/web/study/console.css">
 </head>
 <body>
+  <header class="study-header">
+    <h1>实验回放</h1>
+    <p class="replay-drop-hint">可将导出的 .jsonl 拖入本页任意位置</p>
+    <input type="file" id="fileInput" accept=".jsonl,application/x-ndjson" hidden>
+    <button type="button" id="btnPickFile" class="study-secondary">选择日志文件</button>
+  </header>
+  <div class="replay-shell">
+    <aside class="replay-timeline">
+      <ul id="timeline"></ul>
+    </aside>
+    <div class="replay-detail">
+      <div class="replay-toolbar">
+        <button type="button" id="btnPrev" class="study-secondary">上一步</button>
+        <button type="button" id="btnNext" class="study-secondary">下一步</button>
+        <span class="pos" id="posLabel">—</span>
+      </div>
+      <div id="detailRoot"></div>
+    </div>
+  </div>
+  <script src="/web/vendor/marked-18.1.1.min.js"></script>
+  <script src="/web/vendor/purify-3.4.17.min.js"></script>
+  <script src="/web/markdown.js"></script>
+  <script src="/web/study/replay.js"></script>
 </body>
 </html>

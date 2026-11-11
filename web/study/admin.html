@@ -1,9 +1,57 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<title>实验控制台</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>实验控制台</title>
+  <link rel="stylesheet" href="/web/style.css">
+  <link rel="stylesheet" href="/web/study/console.css">
 </head>
 <body>
+  <header class="study-header">
+    <h1>参与者实验 · 控制台</h1>
+    <a class="study-secondary" href="/api/study/export.zip" download>全部导出 zip</a>
+    <button type="button" id="btnRefresh" class="study-secondary">刷新</button>
+  </header>
+  <main class="study-main">
+    <section class="study-card">
+      <h2>新建 session</h2>
+      <form id="createForm" class="study-form">
+        <label>Run
+          <select id="runSelect" required></select>
+        </label>
+        <label>参与者编号
+          <input id="participantId" type="text" pattern="[A-Za-z0-9_-]{1,32}" maxlength="32" required placeholder="如 P001">
+        </label>
+        <label>备注
+          <input id="sessionNote" class="note-input" type="text" placeholder="可选">
+        </label>
+        <button type="submit">创建</button>
+      </form>
+      <p id="createError" class="study-error" hidden></p>
+    </section>
+    <section class="study-card">
+      <h2>Session 列表</h2>
+      <div class="study-table-wrap">
+        <table class="study-table">
+          <thead>
+            <tr>
+              <th>参与者</th>
+              <th>Session ID</th>
+              <th>Run</th>
+              <th>状态</th>
+              <th>已完成</th>
+              <th>跳过</th>
+              <th>建立时间</th>
+              <th>备注</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="sessionBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/web/study/admin.js"></script>
 </body>
 </html>

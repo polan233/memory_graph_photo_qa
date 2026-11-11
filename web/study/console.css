@@ -1,0 +1,269 @@
+.study-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.9);
+}
+
+.study-header h1 {
+  margin: 0;
+  font-size: 1.15rem;
+  flex: 1;
+  min-width: 8rem;
+}
+
+.study-main {
+  padding: 1rem 1.25rem 2rem;
+  max-width: 1200px;
+}
+
+.study-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 1rem 1.1rem;
+  margin-bottom: 1.25rem;
+}
+
+.study-card h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.study-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: flex-end;
+}
+
+.study-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.study-form input,
+.study-form select {
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  background: #fff;
+  min-width: 10rem;
+}
+
+.study-form .note-input {
+  min-width: 14rem;
+}
+
+.study-error {
+  color: #9b2c2c;
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+
+.study-table-wrap {
+  overflow-x: auto;
+}
+
+table.study-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.study-table th,
+.study-table td {
+  border: 1px solid var(--line);
+  padding: 0.45rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.study-table th {
+  background: rgba(47, 93, 80, 0.08);
+  font-weight: 600;
+}
+
+.study-table .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.study-table .actions a,
+.study-table .actions button {
+  font-size: 0.82rem;
+  padding: 0.3rem 0.55rem;
+}
+
+button.study-secondary,
+a.study-secondary {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  text-decoration: none;
+  display: inline-block;
+}
+
+button.study-secondary:hover {
+  filter: none;
+  background: #f0ebe0;
+}
+
+.status-created { color: var(--muted); }
+.status-started { color: var(--accent); }
+.status-ended { color: #5c574f; }
+
+/* Replay */
+
+.replay-shell {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+  gap: 0;
+  min-height: calc(100vh - 3.5rem);
+}
+
+@media (max-width: 900px) {
+  .replay-shell {
+    grid-template-columns: 1fr;
+  }
+}
+
+.replay-timeline {
+  border-right: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.65);
+  max-height: calc(100vh - 3.5rem);
+  overflow-y: auto;
+}
+
+.replay-timeline ul {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0;
+}
+
+.replay-timeline li {
+  padding: 0.4rem 0.65rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  border-left: 3px solid transparent;
+  font-family: ui-monospace, monospace;
+  line-height: 1.35;
+}
+
+.replay-timeline li:hover {
+  background: rgba(47, 93, 80, 0.06);
+}
+
+.replay-timeline li.active {
+  background: rgba(47, 93, 80, 0.12);
+  border-left-color: var(--accent);
+}
+
+.replay-detail {
+  padding: 0.75rem 1rem 2rem;
+  overflow-y: auto;
+  max-height: calc(100vh - 3.5rem);
+}
+
+.replay-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.replay-toolbar .pos {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.replay-drop-hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.replay-meta {
+  font-size: 0.9rem;
+  margin-bottom: 0.75rem;
+}
+
+.replay-meta dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.75rem;
+  margin: 0;
+}
+
+.replay-turn {
+  margin-bottom: 1rem;
+}
+
+.replay-turn h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.replay-slots {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 0 0 0.75rem;
+}
+
+.replay-ratings {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.65rem 0.85rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.replay-ratings h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.replay-ratings table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 32rem;
+}
+
+.replay-ratings th,
+.replay-ratings td {
+  border: 1px solid var(--line);
+  padding: 0.35rem 0.5rem;
+  text-align: center;
+}
+
+.replay-ratings td.highlight,
+.replay-ratings th.highlight {
+  outline: 2px solid var(--accent);
+  background: rgba(47, 93, 80, 0.1);
+}
+
+.replay-outcome {
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+
+.replay-event-json {
+  margin-top: 1rem;
+  font-size: 0.82rem;
+}
+
+.replay-panel figure.ui-highlight,
+.replay-panel .cite.ui-highlight {
+  outline: 3px solid #c45c26;
+  box-shadow: 0 0 0 2px rgba(196, 92, 38, 0.35);
+}
+
+.ask-panel.replay-panel {
+  min-height: 8rem;
+}
