@@ -19,6 +19,7 @@
   let askingLocal = false;
   let submitting = false;
   let commentSent = "";
+  let commentDebounce = 0;
   let waitTimer = 0;
   let pollTimer = 0;
   let waitStarted = 0;
@@ -480,12 +481,20 @@
     comment.placeholder = "可选";
     comment.value = current.draft.comment || "";
     commentSent = comment.value;
-    comment.addEventListener("blur", () => {
+    function saveComment() {
       if (submitting) return;
       const value = comment.value;
       if (value === commentSent) return;
       commentSent = value;
       postRating("comment", null, value);
+    }
+    comment.addEventListener("input", () => {
+      clearTimeout(commentDebounce);
+      commentDebounce = setTimeout(saveComment, 800);
+    });
+    comment.addEventListener("blur", () => {
+      clearTimeout(commentDebounce);
+      saveComment();
     });
     const actions = el("div", "actions");
     const submit = el("button", "", "提交并进入下一题");
@@ -633,7 +642,9 @@
       return;
     }
     ensureMain();
-    $("done").textContent = `已完成 ${next.completed} 题`;
+    let countText = `已完成 ${next.completed} 题`;
+    if (next.skipped > 0) countText += `，跳过 ${next.skipped} 题`;
+    $("done").textContent = countText;
     const current = next.current;
     if (!current) {
       shownTurn = null;

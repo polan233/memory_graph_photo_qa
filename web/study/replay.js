@@ -281,22 +281,22 @@ function renderDetail() {
       hSlot = event.slot;
     }
     ratings.append(ratingTable(draft, hField, hSlot));
-  const pref = el("p", "", `偏好：${draft.preference ? PREF_LABEL[draft.preference] || draft.preference : "—"}`);
-  if (event.type === "rating_changed" && event.field === "preference" && event.turn === turn) {
-    pref.classList.add("highlight");
-  }
-  ratings.append(pref);
-  if (draft.comment) ratings.append(el("p", "", `备注：${draft.comment}`));
-  const outcome = turnOutcomeAt(events, index, turn);
-  if (outcome) {
-    const tag = outcome.type === "turn_submitted" ? "已提交" : `已跳过（${outcome.reason}）`;
-    ratings.append(el("p", "replay-outcome", `本题结果：${tag}`));
-    if (outcome.type === "turn_submitted" && outcome.ratings) {
-      ratings.append(el("pre", "", JSON.stringify(outcome.ratings, null, 2)));
+    const pref = el("p", "", `偏好：${draft.preference ? PREF_LABEL[draft.preference] || draft.preference : "—"}`);
+    if (event.type === "rating_changed" && event.field === "preference" && event.turn === turn) {
+      pref.classList.add("highlight");
     }
-    if (outcome.note) ratings.append(el("p", "", `跳过说明：${outcome.note}`));
-  }
-  root.append(section, ratings);
+    ratings.append(pref);
+    if (draft.comment) ratings.append(el("p", "", `备注：${draft.comment}`));
+    const outcome = turnOutcomeAt(events, index, turn);
+    if (outcome) {
+      const tag = outcome.type === "turn_submitted" ? "已提交" : `已跳过（${outcome.reason}）`;
+      ratings.append(el("p", "replay-outcome", `本题结果：${tag}`));
+      if (outcome.type === "turn_submitted" && outcome.ratings) {
+        ratings.append(el("pre", "", JSON.stringify(outcome.ratings, null, 2)));
+      }
+      if (outcome.note) ratings.append(el("p", "", `跳过说明：${outcome.note}`));
+    }
+    root.append(section, ratings);
   }
   const jsonBlock = el("section", "replay-event-json");
   jsonBlock.append(el("h3", "", `事件 #${event.seq} · ${event.type}`));
