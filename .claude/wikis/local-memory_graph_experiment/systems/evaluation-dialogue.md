@@ -1,10 +1,10 @@
 # 对照对话与打分
 
-问答流程已实现（`mgx/ask/`，规格 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md`）；打分、单盲和检索指标尚未实现。
+问答流程已实现（`mgx/ask/`，规格 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md`）。参与者单盲打分已实现（`mgx/study/`，规格 `docs/superpowers/specs/2026-11-11-study-session-design.md`）。检索指标尚未实现。
 
 ## Purpose
 
-用 memory graph 和 OmniQuery baseline 两种方法，对同一批个人照片做记忆提取和知识挖掘，再接到 RAG 对话里做照片记忆检索。比较两种方法的检索效果。之后做一个界面：用户提一个问题，两种方法各自检索并生成回答，用户打分。
+用 memory graph 和 OmniQuery baseline 两种方法，对同一批个人照片做记忆提取和知识挖掘，再接到问答里比较效果。问答流程见 [照片问答](photo-qa.md)。还没做的是同一批问题上的检索指标。
 
 ## 已经有的
 
@@ -15,14 +15,24 @@
 | 知识挖掘 | 标签、巩固、三阶段 pattern、滑窗知识，`knowledge_type` 为 `pattern` 或 `baseline` | 滑窗 composite 与 semantic knowledge，`knowledge_type='omniquery'` |
 | 检索 | `mgx/ask/graph_retrieve.py`（字段域 + 交叉选片 + 边扩展 + pattern/图谱滑窗知识） | `mgx/ask/baseline_retrieve.py`（photo_info 字段域 + 交叉选片 + omniquery 知识） |
 
-Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 `data/runs/<run_id>/ask_log.jsonl`，左右分配由 `mgx/ask/log.py` 的 `assign_slots` 决定（现固定左图谱右 baseline）；检索向量在 `graph.db` 的 `context_text_units`（新增 `environment`、`ocr`）与 `knowledge_embeddings`、`baseline.db` 的 `photo_field_embeddings` 与 `knowledge_embeddings`，大 run 先跑 `scripts/build_ask_index.py`。
+Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 `data/runs/<run_id>/ask_log.jsonl`。`ask()` 可传入 `slots` 指定左右；不传时由 `mgx/ask/log.py` 的 `assign_slots` 决定（固定左图谱右 baseline）。检索向量在 `graph.db` 的 `context_text_units`（新增 `environment`、`ocr`）与 `knowledge_embeddings`、`baseline.db` 的 `photo_field_embeddings` 与 `knowledge_embeddings`，大 run 先跑 `scripts/build_ask_index.py`。
 
 现有 Flask 页有 Select、Pipeline、Intermediates、Graph、Knowledge、Retrieve、Ask。Retrieve 不生成对话。
+
+## 参与者实验
+
+研究者为参与者跑完流水线、OmniQuery baseline 和问答索引后，在 `/study/admin` 选 run、填参与者编号建 session，打开参与者页 `/study/s/<session_id>` 交给参与者。
+
+- 参与者自由提问。每题两份回答标为「回答 A」「回答 B」，方法名隐藏。左右每两题一组相反，组序由 session 的 `seed` 决定（`mgx/study/assign.py`）
+- 每份回答打 UPA（准确度，论文原刻度）和 UPC（完整性，只看该说的有没有说全），再选「A 更好 / 差不多 / B 更好」。可跳过一题并注明原因
+- 参与者接口不返回方法名，两栏照片的时间地点都取 `run.db`
+- 日志 `data/study_sessions/<session_id>.jsonl` 只追加，状态、导出、回放都从它算出。`answer_shown` 记下两种方法的完整回答、prompt、模型原始输出、全部照片和知识，以及参与者实际看到的两栏
+- 导出：每个 session 的 `log.jsonl`、`ratings.csv`，或 `/api/study/export.zip`。`rule_outcome` 按 OmniQuery 论文：两边 UPA 都 ≤2 为 `both_bad`，否则比 UPA，再比 UPC
+- 回放 `/study/replay/<session_id>` 逐事件单步查看；也可拖入导出的 jsonl
 
 ## 还要做的
 
 1. 用同一批问题和照片比较检索性能。指标在开做前写进 spec，不要先造界面再补定义。
-2. 打分界面：一个问题，两份检索加生成的结果，用户打分。分数要能按方法和问题回溯，不要只留在浏览器状态里。
 
 ## 先不要做
 

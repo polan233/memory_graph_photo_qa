@@ -48,6 +48,7 @@ memory_graph_experiment/
 ├── mgx/baseline/     # OmniQuery baseline
 ├── mgx/retrieve/     # NL 检索
 ├── mgx/ask/          # 照片问答：拆解、两种检索、共用回答、日志
+├── mgx/study/        # 参与者实验：session 日志、单盲视图、导出
 ├── mgx/vlm/ mgx/media/ mgx/llm.py mgx/api/
 ├── scripts/ web/ tests/
 └── .claude/wikis/local-memory_graph_experiment/
@@ -95,7 +96,7 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 
 只要有照片的 `cache/vlm/` 缺字段，baseline 直接报错并列出照片 id。
 
-大 run 第一次提问前先跑 `python scripts/build_ask_index.py --run-id <run_id>`（1068 张约 27 分钟）。之后在 Web 的 Ask 页签提问（回答按 Markdown 渲染，`[P..]`/`[K..]` 为引用芯片，见 `web/markdown.js`），或调用 `POST /api/runs/<run_id>/ask`。
+大 run 第一次提问前先跑 `python scripts/build_ask_index.py --run-id <run_id>`（1068 张约 27 分钟）。之后在 Web 的 Ask 页签提问（回答按 Markdown 渲染，`[P..]`/`[K..]` 为引用芯片，见 `web/markdown.js`），或调用 `POST /api/runs/<run_id>/ask`。参与者实验从 `/study/admin` 开始。
 
 照片信息提取是四次 VLM 调用：共享四字段（`caption`、`activity`、`fuzzy_time`、`fuzzy_location`）、`objects`、`environment` 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。前三次的 prompt 固定中文；OCR 用百炼内置「通用文字识别」的英文 prompt，回复是纯文本，按行拆成 `text_blocks`。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
 
@@ -106,7 +107,8 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 - `data/runs/<run_id>/run.db`：照片与人脸
 - `graph.db`：节点、边、`akb_knowledge`（pattern 与图谱 baseline）；新增 `knowledge_embeddings` 表，以及 `environment`、`ocr` 两种 `context_text_units`
 - `baseline.db`：OmniQuery 的 `photo_info`、`composite_contexts`、`akb_knowledge`；新增 `photo_field_embeddings`、`knowledge_embeddings`
-- 每次提问追加 `data/runs/<run_id>/ask_log.jsonl`，左右分配看 `mgx/ask/log.py` 的 `assign_slots`
+- 每次提问追加 `data/runs/<run_id>/ask_log.jsonl`，左右分配看 `mgx/ask/log.py` 的 `assign_slots`；实验 session 由 `mgx/study/assign.py` 传入 `slots`
+- 参与者实验日志 `data/study_sessions/<session_id>.jsonl`，只追加，是打分表和回放的唯一来源
 - `progress.json` 用临时文件替换，不要直接截断写
 - 不要提交 `.env`、`*.db`、`data/runs/*/`、`outputs/` 里除验收报告以外的文件
 
@@ -125,6 +127,6 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 1. 已完成。记忆提取与知识挖掘走 memory graph（`graph.db`）和 OmniQuery baseline（`baseline.db`）两条路径。见 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md` 与 `outputs/ask_e2e_report.md`。
 2. 已完成。两条路径都已接入问答：用户用自然语言问自己的照片，各自按检索到的记忆作答。见 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md` 与 `outputs/ask_e2e_report.md`。
 3. 未做。比较两种方法的记忆检索性能。
-4. 未做。打分界面：用户输入一个问题，两种方法各自检索并生成回答，用户对结果打分。
+4. 已完成。参与者单盲打分：`/study/admin` 建 session，参与者在 `/study/s/<session_id>` 提问并给两份回答打 UPA、UPC 和偏好，日志在 `data/study_sessions/`，可导出和回放。见 `docs/superpowers/specs/2026-11-11-study-session-design.md`。
 
-做第 3、4 步之前先写 spec，指标和打分表在 spec 里定好再动界面。不要把生产仓的 RemiMate 对话直接搬进来，也不要在打分界面还没设计时改图谱边或 baseline 表。
+做第 3 步之前先写 spec，指标在 spec 里定好再动界面。不要把生产仓的 RemiMate 对话直接搬进来，也不要在打分界面还没设计时改图谱边或 baseline 表。
