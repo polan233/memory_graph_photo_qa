@@ -11,9 +11,14 @@ from flask import Blueprint, current_app, jsonify, request, send_file, send_from
 
 from mgx.ask.service import ask
 from mgx.photo_io.manifest import load_manifest, run_dir, runs_root
-from mgx.study import store
+from mgx.study import knowledge_store, store
 from mgx.study.assign import assign_slots
 from mgx.study.export import export_zip, rating_rows, ratings_csv
+from mgx.study.knowledge_export import rating_rows as knowledge_rating_rows
+from mgx.study.knowledge_export import ratings_csv as knowledge_ratings_csv
+from mgx.study.knowledge_text import render_text
+from mgx.study.knowledge_view import participant_view as knowledge_participant_view
+from mgx.study.knowledge_view import step_of
 from mgx.study.rubric import RUBRIC
 from mgx.study.view import build_display, parse_rating, parse_ratings, participant_view, photo_meta, to_slot
 
@@ -355,6 +360,250 @@ def export_download():
     )
 
 
+def _kstate(sid: str) -> dict:
+    return knowledge_store.fold(knowledge_store.read_events(sid, data_root=_root()))
+
+
+def _kok(sid: str):
+    return jsonify(knowledge_participant_view(_kstate(sid)))
+
+
+def _require_rating(state: dict) -> None:
+    if state["status"] == "ended" or state["submitted"]:
+        raise Conflict("打分已结束")
+    if state["status"] != "started":
+        raise Conflict("请先开始")
+    if not state["named"]:
+        raise Conflict("请先填写称呼")
+
+
+def _parse_names(raw, persons: list[dict]) -> list[dict]:
+    if not isinstance(raw, list):
+        raise ValueError("names 必须是数组")
+    allowed = {person["p"] for person in persons}
+    seen: set[int] = set()
+    cleaned = []
+    for row in raw:
+        if not isinstance(row, dict):
+            raise ValueError("称呼格式不正确")
+        number = row.get("p")
+        if type(number) is not int or number not in allowed or number in seen:
+            raise ValueError("称呼格式不正确")
+        seen.add(number)
+        name = row.get("name")
+        if name is None:
+            cleaned.append({"p": number, "name": None})
+            continue
+        if not isinstance(name, str) or any(char in name for char in "\n\r"):
+            raise ValueError("称呼格式不正确")
+        name = name.strip()
+        if len(name) > 16:
+            raise ValueError("称呼过长")
+        cleaned.append({"p": number, "name": name or None})
+    for number in sorted(allowed - seen):
+        cleaned.append({"p": number, "name": None})
+    cleaned.sort(key=lambda row: row["p"])
+    return cleaned
+
+
+def _names_event(state: dict, cleaned: list[dict]) -> dict:
+    by_p = {person["p"]: person for person in state["persons"]}
+    names = {}
+    logged = []
+    for row in cleaned:
+        person = by_p[row["p"]]
+        if row["name"]:
+            names[person["number"]] = row["name"]
+        logged.append({
+            "p": person["p"],
+            "cluster_id": person["cluster_id"],
+            "number": person["number"],
+            "canonical_label": person["canonical_label"],
+            "name": row["name"],
+        })
+    items = [
+        {"order": item["order"], "display_text": render_text(item["original_text"], names)}
+        for item in state["items"]
+    ]
+    return {"persons": logged, "items": items}
+
+
+def _score_snapshot(events: list[dict], ts: str) -> list[dict]:
+    preview = knowledge_store.fold([*events, {"type": "ratings_submitted", "ts": ts, "scores": []}])
+    return [
+        {
+            "order": item["order"],
+            "score": item["score"],
+            "rate_ms": item["rate_ms"],
+            "rated_at": item["rated_at"],
+        }
+        for item in preview["items"]
+    ]
+
+
+@study_bp.get("/api/study/knowledge/open-qa")
+def knowledge_open_qa():
+    participant_id = request.args.get("participant_id", "")
+    run_id = request.args.get("run_id", "")
+    if not run_id or not knowledge_store.participant_ok(participant_id):
+        raise ValueError("run_id 与 participant_id 必填")
+    return jsonify({
+        "open_qa_session_ids": knowledge_store.open_qa_session_ids(_root(), participant_id, run_id),
+    })
+
+
+@study_bp.post("/api/study/knowledge/sessions")
+def knowledge_create():
+    body = _body()
+    run_id = body.get("run_id")
+    participant_id = body.get("participant_id")
+    note = body.get("note", "")
+    if not isinstance(run_id, str) or not isinstance(participant_id, str):
+        raise ValueError("run_id 与 participant_id 必填")
+    if not isinstance(note, str):
+        raise ValueError("note 必须是字符串")
+    if "seed" in body and type(body.get("seed")) is not int:
+        raise ValueError("seed 不合法")
+    sid = knowledge_store.create_session(
+        run_id, participant_id, note, data_root=_root(), seed=body.get("seed"),
+    )
+    created = knowledge_store.read_events(sid, data_root=_root())[0]
+    return jsonify({"session_id": sid, "open_qa_session_ids": created["open_qa_session_ids"]}), 201
+
+
+@study_bp.get("/api/study/knowledge/sessions")
+def knowledge_sessions():
+    root = _root()
+    rows = []
+    for sid in knowledge_store.list_session_ids(root):
+        state = knowledge_store.fold(knowledge_store.read_events(sid, data_root=root))
+        rows.append({
+            "session_id": state["session_id"],
+            "participant_id": state["participant_id"],
+            "run_id": state["run_id"],
+            "status": state["status"],
+            "step": step_of(state),
+            "total": len(state["items"]),
+            "rated": sum(item["score"] is not None for item in state["items"]),
+            "submitted": state["submitted"],
+            "note": state["note"],
+            "created_at": state["created_at"],
+        })
+    rows.sort(key=lambda row: row["created_at"] or "", reverse=True)
+    return jsonify({"sessions": rows})
+
+
+@study_bp.get("/api/study/knowledge/sessions/<sid>/view")
+def knowledge_view(sid: str):
+    return _kok(sid)
+
+
+@study_bp.post("/api/study/knowledge/sessions/<sid>/start")
+def knowledge_start(sid: str):
+    with knowledge_store.session_lock(sid):
+        state = _kstate(sid)
+        if state["status"] == "ended":
+            raise Conflict("打分已结束")
+        if state["status"] == "created":
+            knowledge_store.append_event(sid, "session_started", {}, data_root=_root())
+    return _kok(sid)
+
+
+@study_bp.post("/api/study/knowledge/sessions/<sid>/names")
+def knowledge_names(sid: str):
+    body = _body()
+    with knowledge_store.session_lock(sid):
+        state = _kstate(sid)
+        if state["status"] == "ended" or state["submitted"]:
+            raise Conflict("打分已结束")
+        if state["status"] != "started":
+            raise Conflict("请先开始")
+        if not state["persons"]:
+            raise Conflict("没有需要填写的称呼")
+        if state["named"]:
+            raise Conflict("已经记过称呼")
+        payload = _names_event(state, _parse_names(body.get("names"), state["persons"]))
+        knowledge_store.append_event(sid, "persons_named", payload, data_root=_root())
+    return _kok(sid)
+
+
+@study_bp.post("/api/study/knowledge/sessions/<sid>/shown")
+def knowledge_shown(sid: str):
+    body = _body()
+    with knowledge_store.session_lock(sid):
+        state = _kstate(sid)
+        _require_rating(state)
+        order = body.get("order")
+        if type(order) is not int or order not in {item["order"] for item in state["items"]}:
+            raise ValueError("条目不存在")
+        knowledge_store.append_event(sid, "item_shown", {"order": order}, data_root=_root())
+    return _kok(sid)
+
+
+@study_bp.post("/api/study/knowledge/sessions/<sid>/rating")
+def knowledge_rating(sid: str):
+    body = _body()
+    with knowledge_store.session_lock(sid):
+        state = _kstate(sid)
+        _require_rating(state)
+        order = body.get("order")
+        score = body.get("score")
+        if type(order) is not int or order not in {item["order"] for item in state["items"]}:
+            raise ValueError("条目不存在")
+        if type(score) is not int or not 1 <= score <= 5:
+            raise ValueError("分数不合法")
+        knowledge_store.append_event(
+            sid, "rating_changed", {"order": order, "score": score}, data_root=_root(),
+        )
+    return _kok(sid)
+
+
+@study_bp.post("/api/study/knowledge/sessions/<sid>/submit")
+def knowledge_submit(sid: str):
+    with knowledge_store.session_lock(sid):
+        state = _kstate(sid)
+        _require_rating(state)
+        if any(item["score"] is None for item in state["items"]):
+            raise ValueError("还有句子没打分")
+        ts = knowledge_store.now_iso()
+        events = knowledge_store.read_events(sid, data_root=_root())
+        knowledge_store.append_event(
+            sid, "ratings_submitted", {"scores": _score_snapshot(events, ts)}, data_root=_root(), ts=ts,
+        )
+        knowledge_store.append_event(sid, "session_ended", {"by": "participant"}, data_root=_root())
+    return _kok(sid)
+
+
+@study_bp.post("/api/study/knowledge/sessions/<sid>/end")
+def knowledge_end(sid: str):
+    with knowledge_store.session_lock(sid):
+        if _kstate(sid)["status"] == "ended":
+            raise Conflict("打分已结束")
+        knowledge_store.append_event(sid, "session_ended", {"by": "admin"}, data_root=_root())
+    return _kok(sid)
+
+
+@study_bp.get("/api/study/knowledge/sessions/<sid>/events")
+def knowledge_events(sid: str):
+    return jsonify({"events": knowledge_store.read_events(sid, data_root=_root())})
+
+
+@study_bp.get("/api/study/knowledge/sessions/<sid>/log.jsonl")
+def knowledge_log(sid: str):
+    path = knowledge_store.session_path(sid, _root())
+    if not path.is_file():
+        raise FileNotFoundError(sid)
+    return send_file(path, mimetype="application/x-ndjson", as_attachment=True, download_name=f"{sid}.jsonl")
+
+
+@study_bp.get("/api/study/knowledge/sessions/<sid>/ratings.csv")
+def knowledge_csv(sid: str):
+    payload = knowledge_ratings_csv(knowledge_rating_rows(knowledge_store.read_events(sid, data_root=_root())))
+    return send_file(
+        BytesIO(payload), mimetype="text/csv", as_attachment=True, download_name=f"{sid}-knowledge-ratings.csv",
+    )
+
+
 def _page(name: str):
     return send_from_directory(WEB_DIR / "study", name)
 
@@ -373,3 +622,8 @@ def participant_page(sid: str):
 @study_bp.get("/study/replay/<sid>")
 def replay_page(sid: str | None = None):
     return _page("replay.html")
+
+
+@study_bp.get("/study/k/<sid>")
+def knowledge_page(sid: str):
+    return _page("knowledge.html")

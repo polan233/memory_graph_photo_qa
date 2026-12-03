@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from flask import Flask, jsonify, request, send_file, send_from_directory
 from mgx.api.study import study_bp
 from mgx.ask.service import ask
 from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
+from mgx.media.face_crop import face_jpeg_bytes
 from mgx.graph.viz import expand_graph, graph_stats
 from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import create_run, load_manifest, run_dir, runs_root
@@ -335,6 +337,13 @@ def create_app(*, data_root: Path | None = None) -> Flask:
         if not path.is_file():
             return jsonify({"error": "file missing"}), 404
         return send_file(path)
+
+    @app.get("/media/<run_id>/face/<int:unit_id>")
+    def media_face(run_id: str, unit_id: int):
+        payload = face_jpeg_bytes(run_id, unit_id, _data_root())
+        if payload is None:
+            return jsonify({"error": "face not found"}), 404
+        return send_file(BytesIO(payload), mimetype="image/jpeg")
 
     @app.get("/api/config")
     def api_config():

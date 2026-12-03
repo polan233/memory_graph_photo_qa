@@ -28,7 +28,7 @@ AGENTS 第 5 条只约束问答检索：两种检索互不读对方的库。知�
 
 不放进 `data/study_sessions/`，也不把 `knowledge` 加进问答的 `phase` 枚举。问答的 `fold`、列表、回放、`ratings.csv` 只读 `study_sessions`。两套事件结构不同，放在一起就要让问答的 fold 和导出对每一种新事件做分支。分开之后，已有问答 session 的读取、导出和回放不经过知识日志。
 
-`session_id` 仍是 `<participant_id>-<YYYYmmdd-HHMMSS>`（本地时间）。`participant_id` 规则与问答相同。同一秒再创建一次，文件已存在则 409。
+`session_id` 仍是 `<participant_id>-<YYYYmmdd-HHMMSS>`（本地时间）。`participant_id` 规则与问答相同。同一秒再创建一次，知识日志已存在则 409。若这个 id 已经被问答 session 占用，则顺延到下一秒，避免两个目录里出现同一个 id。
 
 `POST /api/study/sessions` 的 `phase` 仍然只能是 `practice`、`prompt`、`free`。传入 `knowledge` 返回 400。知识 session 的 id 拿去调用问答的 view、questions、rating、submit、finish，返回 404（文件不在 `study_sessions`）。
 

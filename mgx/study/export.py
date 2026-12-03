@@ -7,7 +7,7 @@ import io
 import zipfile
 from pathlib import Path
 
-from mgx.study import outcome, store
+from mgx.study import knowledge_export, knowledge_store, outcome, store
 
 COLUMNS = [
     "session_id",
@@ -146,4 +146,11 @@ def export_zip(data_root: Path) -> bytes:
             all_rows.extend(rating_rows(store.read_events(session_id, data_root=data_root)))
         all_rows.sort(key=lambda row: (row["session_id"], row["turn"]))
         zf.writestr("ratings.csv", ratings_csv(all_rows))
+        for session_id in knowledge_store.list_session_ids(data_root):
+            path = knowledge_store.session_path(session_id, data_root)
+            zf.writestr(f"knowledge/{session_id}.jsonl", path.read_bytes())
+        zf.writestr(
+            "knowledge_ratings.csv",
+            knowledge_export.ratings_csv(knowledge_export.all_rows(data_root)),
+        )
     return out.getvalue()

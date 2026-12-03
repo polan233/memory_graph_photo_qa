@@ -55,5 +55,5 @@ def test_export_zip_contains_logs_and_merged_csv(ask_run):
     run_id, data_root = ask_run
     sid = store.create_session(run_id, "P09", "", phase="free", data_root=data_root)
     with zipfile.ZipFile(io.BytesIO(export.export_zip(data_root))) as zf:
-        assert set(zf.namelist()) == {f"sessions/{sid}.jsonl", "ratings.csv"}
+        assert set(zf.namelist()) == {f"sessions/{sid}.jsonl", "ratings.csv", "knowledge_ratings.csv"}
         assert zf.read(f"sessions/{sid}.jsonl") == store.session_path(sid, data_root).read_bytes()
