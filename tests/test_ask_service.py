@@ -91,6 +91,58 @@ def test_ask_accepts_slots_and_exposes_calls(run):
         assert not {"prompt", "raw_reply", "model"} & panel.keys()
 
 
+def test_ask_shifts_undated_month_from_run_db(run):
+    from mgx.ask.service import ask
+    from mgx.photo_io.db import connect_run_db, upsert_photo
+
+    run_id, root = run
+    conn = connect_run_db(run_dir(run_id, data_root=root) / "run.db")
+    for pid, exif in ((1, "2025-04-27T10:00:00"), (2, None), (3, "2025-12-02T10:00:00")):
+        upsert_photo(
+            conn, photo_id=pid, path=f"/x/{pid}.jpg", jpeg_path=None, exif_time=exif,
+            address_full=None, address_nearest_poi=None, embedding_json=None,
+        )
+    conn.commit()
+    conn.close()
+    prompts = []
+    raw = {**PLAN, "time_range": {"start": "2026-06-01", "end": "2026-06-30"}}
+    out = ask(
+        run_id, "6月份我做了些什么？", data_root=root,
+        plan_invoke=lambda prompt: prompts.append(prompt) or raw,
+        generate=lambda prompt, images: "六月有照片 [P1]",
+    )
+    assert "2025-04-27 至 2025-12-02" in prompts[0]
+    assert out["plan"]["time_range"] == {"start": "2025-06-01", "end": "2025-06-30"}
+    assert out["plan"]["time_range_shifted"] is True
+    assert all(panel["error"] is None for panel in out["panels"])
+
+
+def test_ask_without_exif_does_not_error(run):
+    from mgx.ask.service import ask
+    from mgx.photo_io.db import connect_run_db, upsert_photo
+
+    run_id, root = run
+    conn = connect_run_db(run_dir(run_id, data_root=root) / "run.db")
+    for pid, exif in ((1, None), (2, "not-a-time")):
+        upsert_photo(
+            conn, photo_id=pid, path=f"/x/{pid}.jpg", jpeg_path=None, exif_time=exif,
+            address_full=None, address_nearest_poi=None, embedding_json=None,
+        )
+    conn.commit()
+    conn.close()
+    prompts = []
+    raw = {**PLAN, "time_range": {"start": "2026-06-01", "end": "2026-06-30"}}
+    out = ask(
+        run_id, "6月份我做了些什么？", data_root=root,
+        plan_invoke=lambda prompt: prompts.append(prompt) or raw,
+        generate=lambda prompt, images: "没有把握",
+    )
+    assert "相册照片的拍摄日期范围是 未知" in prompts[0]
+    assert out["plan"]["time_range"] == {"start": "2026-06-01", "end": "2026-06-30"}
+    assert out["plan"]["time_range_shifted"] is False
+    assert all(panel["error"] is None for panel in out["panels"])
+
+
 def test_retrieval_params_reads_env(monkeypatch):
     from mgx.ask.service import retrieval_params
 

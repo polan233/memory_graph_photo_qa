@@ -14,7 +14,7 @@ from mgx.ask.baseline_retrieve import baseline_evidence
 from mgx.ask.graph_retrieve import graph_evidence
 from mgx.ask.index import embed_unique, ensure_ask_index
 from mgx.ask.log import append_log, assign_slots, log_record
-from mgx.ask.plan import make_plan_call, query_texts
+from mgx.ask.plan import album_capture_range, make_plan_call, query_texts
 from mgx.concurrency import thread_map
 from mgx.config import DATA_ROOT
 from mgx.photo_io.manifest import run_dir
@@ -95,7 +95,8 @@ def ask(
     query_id = str(uuid.uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
     start = time.perf_counter()
-    plan, plan_call = make_plan_call(question, invoke=plan_invoke)
+    album_range = album_capture_range(rdir / "run.db")
+    plan, plan_call = make_plan_call(question, album_range=album_range, invoke=plan_invoke)
     plan_ms = _ms(start)
     ensure_ask_index(run_id, data_root=root)
     qvec = embed_unique(query_texts(plan))

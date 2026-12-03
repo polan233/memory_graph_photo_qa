@@ -83,6 +83,17 @@ question
 
 解析失败（10 次后为 `None`）时退化为 `{"main_query": question, "paraphrases": [], 其余为空}`，并在结果里标 `plan_fallback: true`。
 
+2026-12-03 修订：拆解两边仍只做一次。`ask()` 调用拆解前只读该 run 的 `run.db`（不读 `graph.db` / `baseline.db`），取有效拍摄时间的最早、最晚日期，传给拆解。有效拍摄时间能解析出日历日即可，包括 `YYYY-MM-DD` 和 EXIF 的 `YYYY:MM:DD`。没有 `run.db`、没有照片或没有有效拍摄时间时，范围记为未知，不报错。结果在进程内按该 run 的 `run.db` 缓存；文件的修改时间或大小变了再读。
+
+提示词写明今天和相册拍摄日期范围，并写明：
+
+- 问题没写年份的月份、日期或节日，取相册时间范围内最近的那一次
+- 「今年」「去年」「上个月」等相对说法以今天为准
+- 问题写明了年份就照写
+- 相册范围未知时，没写年份的说法仍按今天换算
+
+模型结果之外有一道确定性兜底。问题原文里没有四位年份（19xx 或 20xx），且拆解出的 `time_range` 与相册范围没有交集时，把起止日期按整年平移，取平移后与相册范围有交集的最近一次。平移后仍无交集则保持原样。`time_range` 为空、相册范围未知，或问题里已经写了四位年份时，不平移。是否平移写入 plan 的 `time_range_shifted`（true/false），随 `ask_log.jsonl` 里的 plan 一起留下。2 月 29 日平移到非闰年时记为 2 月 28 日。
+
 ## 2. 检索用向量表（`index.py`）
 
 向量用 `mgx/graph/common.py` 的 `embed_texts`，模型 `TEXT_EMBED_MODEL`。所有向量存在各自的 sqlite 库里，不用 `cache/ask/` 文件。补算时只对库里还没有该 `(text_hash, model)` 向量的文本调用 `embed_texts`，同文本只算一次；按 10 条一批，用 `thread_map` 并发提交。源文本变了 `text_hash` 就变，自动换新向量，不全量重建。
