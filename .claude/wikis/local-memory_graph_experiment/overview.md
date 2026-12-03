@@ -15,9 +15,10 @@
 - [记忆图谱](systems/memory-graph.md)：`graph.db` 节点与边；地点边按统一行政区字典的层级加权，没有行政区时退回地址全文向量
 - [知识挖掘](systems/knowledge-mining.md)：time/location/event 标签、巩固、Stable/Contextual/Evolving、`knowledge_type='baseline'`
 - [OmniQuery baseline](systems/omniquery-baseline.md)：读图谱 VLM 缓存 + 滑窗，写入 `baseline.db`
-- [检索](systems/retrieval.md)：自然语言检索照片
-- [Web API](systems/web-api.md)：Flask 六页签 UI，默认端口 5050
-- [对照对话与打分](systems/evaluation-dialogue.md)：尚未实现。两条记忆方法接入 RAG 对话，再让用户对同一问题的两份回答打分
+- [检索](systems/retrieval.md)：自然语言检索照片（Retrieve 页签，不是问答）
+- [照片问答](systems/photo-qa.md)：一次提问，图谱和 baseline 各自检索并作答，左右并排
+- [Web API](systems/web-api.md)：Flask UI，默认端口 5050，含 Ask 页签
+- [对照对话与打分](systems/evaluation-dialogue.md)：问答已实现。打分、单盲和检索指标还没做
 
 ## Technology Stack
 
@@ -39,9 +40,10 @@ memory_graph_experiment/
 │   ├── mining/       # 巩固、三阶段 pattern、图谱 baseline 知识
 │   ├── baseline/     # OmniQuery baseline（独立于 mining/knowledge/baseline.py）
 │   ├── retrieve/     # NL 检索
+│   ├── ask/          # 照片问答：拆解、两种检索、共用回答、日志
 │   ├── vlm/ media/ llm.py api/
-├── scripts/          # ingest、build_graph、run_mining、run_omniquery_baseline、run_server
-├── web/              # 单页 UI
+├── scripts/          # ingest、build_graph、run_mining、run_omniquery_baseline、build_ask_index、run_server
+├── web/              # 单页 UI；回答用 web/vendor 里的 marked 与 DOMPurify
 ├── tests/
 └── data/runs/<run_id>/
 ```

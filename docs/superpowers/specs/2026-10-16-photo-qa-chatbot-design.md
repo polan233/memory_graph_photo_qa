@@ -190,7 +190,7 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 | graph | `graph.db` 的 `akb_knowledge` | `pattern`、`baseline` |
 | baseline | `baseline.db` 的 `akb_knowledge` | `omniquery` |
 
-向量读各库的 `knowledge_embeddings`（见第 2 节）。`main_query` 和 `paraphrases` 各检索一次，同条知识取最高分，只按这个分数排序，取前 `MGX_ASK_KNOWLEDGE_LIMIT`（默认 6）条。不按证据照片和选中照片的重叠加分：三类 pattern 的 `knowledge_json` 里没有照片 id，加分只会偏向滑窗知识。
+向量读各库的 `knowledge_embeddings`（见第 2 节）。`main_query` 和 `paraphrases` 各检索一次，同条知识取最高分，只按这个分数排序。低于 `MGX_ASK_KNOWLEDGE_MIN_SCORE`（默认 0.55）的丢掉，再取前 `MGX_ASK_KNOWLEDGE_LIMIT`（默认 8）条。不按证据照片和选中照片的重叠加分：三类 pattern 的 `knowledge_json` 里没有照片 id，加分只会偏向滑窗知识。
 
 ## 7. 回答（`answer.py`）
 
@@ -198,7 +198,7 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 
 - 照片：选中的照片（含扩展），每张长边缩到 1024 后以 JPEG base64 data URL 传入，顺序与文字行一致。文字部分每张一行：`[P<photo_id>] 时间 | 地点 | 描述`。图谱读节点 payload：图片 `image_path`，时间 `time.absolute`，地点 `location.full`，描述 `ai_event`；baseline 读 `photo_info`：图片 `jpeg_path`，时间 `exif_time`，地点 `address_full`，描述 `caption`
 - 知识：每条一行 `[K<序号>] 标题：摘要`，序号从 1 开始，按检索排序
-- 指令：只根据给出的照片和知识回答；用 `[P12]`、`[K3]` 引用；证据不足就说明不知道或无法确定，不编造
+- 指令：检索结果里无关的照片和知识不写、不引用；只回答所问，不补充问题没问的内容；先一句直接回答，必要时再不超过三句，全文不超过 150 字。用 `[P12]`、`[K3]` 引用；证据不足就说明不知道或无法确定，不编造
 
 返回 `{"answer": str, "cited_photo_ids": [...], "cited_knowledge_ids": [...]}`。引用用正则 `\[P(\d+)\]`、`\[K(\d+)\]` 从回答里抽，只保留本次传入的照片 id 和知识序号，知识序号换回 `akb_knowledge.id`。
 

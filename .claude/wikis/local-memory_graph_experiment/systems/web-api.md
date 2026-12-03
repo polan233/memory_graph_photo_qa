@@ -2,7 +2,7 @@
 
 ## Purpose
 
-给实验 UI 提供 run 列表、流水线、中间结果、图谱展开、知识和检索。页面是 `web/` 下的静态文件，由 Flask 直接送出。
+给实验 UI 提供 run 列表、流水线、中间结果、图谱展开、知识、检索和照片问答。页面是 `web/` 下的静态文件，由 Flask 直接送出。
 
 ## API/Interface
 
@@ -21,16 +21,17 @@
 | GET | `/api/runs/<run_id>/graph/expand` | 邻域展开 |
 | GET | `/api/runs/<run_id>/knowledge` | `akb_knowledge` |
 | POST | `/api/runs/<run_id>/retrieve` | 自然语言检索 |
+| POST | `/api/runs/<run_id>/ask` | 一次提问，图谱和 baseline 各答一栏。见 [照片问答](photo-qa.md) |
 | GET | `/media/<run_id>/photo/<photo_id>` | JPEG |
 | GET | `/api/config` | 默认照片目录等 |
 
-UI 六个页签：Select、Pipeline、Intermediates、Graph、Knowledge、Retrieve。默认 `python scripts/run_server.py --port 5050`。
+页签：Dataset、Pipeline、Intermediates、Graph、Knowledge、Retrieve、Ask。默认 `python scripts/run_server.py --port 5050`。Ask 的回答由 `web/markdown.js` 渲染，脚本顺序是 marked、DOMPurify、`markdown.js`、`app.js`。
 
 ## File Locations
 
 - `mgx/api/app.py`
-- `web/index.html`、`web/app.js`、`web/style.css`
-- 测试：`tests/test_api_runs.py`
+- `web/index.html`、`web/app.js`、`web/markdown.js`、`web/style.css`、`web/vendor/`
+- 测试：`tests/test_api_runs.py`、`tests/test_ask_api.py`
 
 ## Data Flow
 

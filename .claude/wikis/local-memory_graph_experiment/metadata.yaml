@@ -1,6 +1,11 @@
 repository: local/memory_graph_experiment
-analyzed_at: '2026-10-14T05:10:00Z'
-commit_sha: a28ba16d63c50139027f8a360930f414aa107ee6
+analyzed_at: '2026-11-06T06:40:00Z'
+commit_sha: 863f8cbebb25103ec851ba0bfb2c3e0f35319421
+last_update: partial
+last_update_note: >
+  2026-11-06 补照片问答：systems/photo-qa.md、traces/ask-question.md，
+  并改了 overview、web-api、retrieval、evaluation-dialogue。
+  其余系统页仍对 2026-10-14 的分析。
 scope: full
 primary_language: Python
 frameworks:

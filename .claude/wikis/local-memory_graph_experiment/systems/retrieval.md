@@ -2,7 +2,7 @@
 
 ## Purpose
 
-用自然语言从一次 run 的记忆图谱里选出照片。UI 的 Retrieve 页签和 `POST /api/runs/<run_id>/retrieve` 都走这里。
+用自然语言从一次 run 的记忆图谱里选出照片。UI 的 Retrieve 页签和 `POST /api/runs/<run_id>/retrieve` 都走这里。问答用的是另一套字段域检索，见 [照片问答](photo-qa.md)；那边的图谱地点域会调用本页的 `_addr_hits`。
 
 ## Components
 
