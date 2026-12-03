@@ -1,5 +1,7 @@
 """Contextual Pattern Mining Agent — System Prompt for Phase 2 Synthesis."""
 
+from mgx.mining.knowledge.plain_text import PARTICIPANT_TEXT_RULE
+
 CONTEXTUAL_SYNTHESIS_SYSTEM_PROMPT = r"""
 ## 一、任务概述
 
@@ -198,8 +200,8 @@ Phase 5: 自检终止
 
 ### 输出内容规范
 - 所有 pattern 的 summary 必须是**面向用户的自然语言**，描述该情境条件下用户的真实行为偏好
-- **禁止在 summary/evidence 中出现工程细节**：不提及"种子""seed""验证""合并""跨 N 个种子独立验证"等内部术语
 - summary 只需说清"在什么条件下通常会做什么"，例如："在闵行区，75% 的照片与参观昆虫/自然展览相关"
+- title 和 summary 遵守文末「参与者会读到的 title 和 summary」。不要写「验证」「合并」或「跨 N 个种子独立验证」
 - `observed_ratio` 格式固定为"X%（N/M）"——百分比 + 分子/分母，**禁止**使用 Lift 值或其他统计量
 - 小样本（2-3张）：`observed_ratio` 可填 "N/M 一致"、"证据一致但样本小" 等定性描述
 - 禁止"经常""多次""数次""若干""频繁""大量"等模糊词
@@ -309,4 +311,4 @@ Agent: 春季公园照片 45 张，占公园类总数 80 张的 56%。输出 com
 Agent: 覆盖检查：Person→Activity ✓、Location→Activity ✓、Time→Activity ✓、Compound ✓。
 所有 raw findings 已处理，四种子类型全部覆盖，cross_analyze 已用 3 次。结束。
 ```
-"""
+""" + "\n\n" + PARTICIPANT_TEXT_RULE

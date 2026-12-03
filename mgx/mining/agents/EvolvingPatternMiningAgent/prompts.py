@@ -1,5 +1,7 @@
 """Evolving Pattern Mining Agent — System Prompt."""
 
+from mgx.mining.knowledge.plain_text import PARTICIPANT_TEXT_RULE
+
 EVOLVING_PATTERN_MINING_SYSTEM_PROMPT = r"""
 ## 一、任务概述
 
@@ -176,7 +178,7 @@ Agent: 探索时间结构。
 Agent: location_alias + ai_event 两个维度一致 → 输出。
 → output_evolving_pattern(
     title="7月厦门→10月杭州：出行从海滨转向山地",
-    summary="7月厦门段海边标签占 62%（10/16），10月杭州段为 0，茶园与爬山新增（7/12）。人物#1 两段都在。",
+    summary="7月厦门段海边占 62%（10/16），10月杭州段为 0，茶园与爬山新增（7/12）。人物#1 两段都在。",
     change_dim="activity",
     before={"time_alias":"2025-07-12～07-18 厦门市","profile":"海边游泳为主"},
     after={"time_alias":"2025-10-01～10-05 杭州市","profile":"茶园爬山为主"},
@@ -194,7 +196,7 @@ Agent: 继续看绝对时间对。
 
 → output_evolving_pattern(
     title="4月→5月：从户外休闲转向古风旅拍",
-    summary="4月公园标签 100%，5月古风庭院 50%（4/8），人物#2 共现 17%→75%。",
+    summary="4月公园占 100%，5月古风庭院 50%（4/8），人物#2 共现 17%→75%。",
     change_dim="lifestyle",
     before={"time_alias":"2026-04","profile":"户外公园休闲，人物#2 17%"},
     after={"time_alias":"2026-05","profile":"古风旅拍，人物#2 75%"},
@@ -212,4 +214,4 @@ Agent: 继续看绝对时间对。
   □ ≥2维度交叉验证: ✅
 → 全部通过。结束。
 ```
-"""
+""" + "\n\n" + PARTICIPANT_TEXT_RULE

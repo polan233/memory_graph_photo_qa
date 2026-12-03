@@ -1,4 +1,7 @@
-"""Knowledge mining orchestration: tags → consolidation → triple pattern mining → baseline mining."""
+"""Knowledge mining orchestration: tags → consolidation → triple pattern mining → baseline mining.
+
+Triple pattern mining ends with a plain-text rewrite of pattern title and summary.
+"""
 
 from __future__ import annotations
 

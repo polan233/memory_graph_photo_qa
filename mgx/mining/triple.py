@@ -10,6 +10,7 @@ from mgx.mining.agents.EvolvingPatternMiningAgent.consolidation_agent import Con
 from mgx.mining.agents.EvolvingPatternMiningAgent.sweep_runner import run_sweep
 from mgx.mining.agents.PatternConsolidationAgent.agent import PatternConsolidationAgent
 from mgx.mining.agents.StablePatternMiningAgent.stable_pattern_mining_agent import StablePatternMiningAgent
+from mgx.mining.knowledge.plain_text import rewrite_pattern_text
 
 logger = logging.getLogger(__name__)
 
@@ -74,4 +75,5 @@ def run_triple_pattern_mining(graph_db_path: str) -> dict[str, Any]:
         logger.exception("pattern consolidation failed")
         stats = {"merged": 0, "new": 0, "superseded": 0, "kept": 0}
 
-    return {"results": results, "consolidation": stats}
+    plain = rewrite_pattern_text(graph_db_path)
+    return {"results": results, "consolidation": stats, "plain_text": plain}

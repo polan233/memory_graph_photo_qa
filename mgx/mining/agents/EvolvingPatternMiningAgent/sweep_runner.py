@@ -11,6 +11,7 @@ from claude_agent_sdk import (
     TextBlock, ToolResultBlock, ToolUseBlock, UserMessage,
 )
 from mgx.mining.agents.EvolvingPatternMiningAgent.prompts import EVOLVING_PATTERN_MINING_SYSTEM_PROMPT
+from mgx.mining.knowledge.plain_text import PARTICIPANT_TEXT_RULE
 from mgx.mining.agents.EvolvingPatternMiningAgent.tools import (
     TOOL_NAMES, build_evolving_pattern_mcp_server, suggest_exploration_plan,
 )
@@ -47,6 +48,24 @@ def _pair_line(p: dict) -> str:
 
 def _pair_names(pairs: list) -> str:
     return ', '.join(_pair_label(p)[0] + '->' + _pair_label(p)[1] for p in pairs[:3])
+
+
+def batch_focus(cn_label: str, pair_list: str, pair_count: int) -> str:
+    return f"""
+
+## This batch: {cn_label} segment comparison
+
+Only explore these {pair_count} segment pairs, ignore others:
+
+{pair_list}
+
+For each pair: call compare_segments(A, B, "location_alias") + compare_segments(A, B, "ai_event").
+If >=2 dimensions show >50% change -> output_evolving_pattern.
+If no significant change -> mark "no change" and continue.
+After all {pair_count} pairs explored, provide self-checklist and stop.
+
+{PARTICIPANT_TEXT_RULE}
+"""
 
 
 async def _run_single_batch(
@@ -178,19 +197,7 @@ async def run_sweep(graph_db_path: str, min_photos: int = 5, max_pairs_per_batch
 
         pair_list = "\n".join(_pair_line(p) for p in pairs)
 
-        focus_append = f"""
-
-## This batch: {cn_label} segment comparison
-
-Only explore these {len(pairs)} segment pairs, ignore others:
-
-{pair_list}
-
-For each pair: call compare_segments(A, B, "location_alias") + compare_segments(A, B, "ai_event").
-If >=2 dimensions show >50% change -> output_evolving_pattern.
-If no significant change -> mark "no change" and continue.
-After all {len(pairs)} pairs explored, provide self-checklist and stop.
-"""
+        focus_append = batch_focus(cn_label, pair_list, len(pairs))
 
         query = f"Explore {cn_label} level evolution. First call suggest_exploration_plan, then dive into: {_pair_names(pairs)}..."
 

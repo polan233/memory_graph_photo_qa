@@ -1,5 +1,7 @@
 """Stable Pattern Mining Agent — System Prompt."""
 
+from mgx.mining.knowledge.plain_text import PARTICIPANT_TEXT_RULE
+
 STABLE_PATTERN_MINING_SYSTEM_PROMPT = r"""
 ## 任务
 
@@ -100,4 +102,4 @@ Agent: 其他交叉组合无显著集中。结束。
 - **不凑数、不重复**：数据不支持时果断跳过，不输出内容几乎相同的 pattern
 - **结束前覆盖**：城市、事件标签、季节里集中度靠前的项，以及 suggest_stable_exploration_plan 给出的交叉对，都要看过。有明确集中就输出，不要在只扫完全局后就停
 - **终止条件**：所有维度都充分探索、无新发现有价值的规律后结束
-"""
+""" + "\n\n" + PARTICIPANT_TEXT_RULE

@@ -10,6 +10,7 @@ from mgx.mining.knowledge.seed_expansion import build_photo_entity_index, expand
 from mgx.mining.knowledge.evidence_collector import collect_evidence
 from mgx.llm import invoke_engine_json
 from mgx.llm import QwenEngine
+from mgx.mining.knowledge.plain_text import PARTICIPANT_TEXT_RULE
 
 
 _PER_SEED_PROMPT = """你是一个个人记忆分析助手。基于以下种子实体的关联信息，发现**Contextual Patterns（情境规律）**。
@@ -71,7 +72,7 @@ Contextual Pattern 回答的是：**「在什么情况下，这个人通常会�
 
 返回 JSON:
 {{"seed_label": "{seed_label}", "seed_kind": "{seed_kind}", "findings": [{{"title": "...", "condition_dim": "person", "condition_value": "...", "action_dim": "activity", "action_value": "...", "strength": "62.5%（25/40）", "summary": "一句话总结", "confidence": 0.85}}]}}
-只输出 JSON，不要 markdown。"""
+只输出 JSON，不要 markdown。""" + "\n\n" + PARTICIPANT_TEXT_RULE
 
 
 def _format_visual_section(photos: list[dict]) -> str:
