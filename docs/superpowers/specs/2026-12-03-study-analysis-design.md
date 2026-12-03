@@ -19,7 +19,7 @@
 
 ## 环境
 
-本机 `remiassist` 已有 scipy 1.16.3、pandas 3.0.3、sklearn 1.7.2。`scipy.stats.wilcoxon` 的 `zero_method` 默认是 `wilcox`，`method` 默认是 `auto`。statsmodels 未安装，不自行安装。脚本用标准库 `csv` 读写表，用 scipy 做 Wilcoxon，用 sklearn 算 κ。sklearn 缺失时改用下面的 κ 公式。有 statsmodels 时，混合模型通过它的公式接口拟合，那时才使用 pandas（statsmodels 的依赖）。
+本机 `remiassist` 已有 scipy 1.16.3、pandas 3.0.3、scikit-learn 1.7.2、statsmodels 0.15.0。`scipy.stats.wilcoxon` 的 `zero_method` 默认是 `wilcox`，`method` 默认是 `auto`。版本下限写在 `pyproject.toml`，`requirements.txt` 钉同一版本。脚本用标准库 `csv` 读写表，用 scipy 做 Wilcoxon，用 scikit-learn 算 κ。scikit-learn 缺失时改用下面的 κ 公式。statsmodels 缺失时不拟合敏感性模型。有 statsmodels 时，混合模型通过它的公式接口拟合，并使用 pandas。
 
 ## 命令
 
@@ -235,20 +235,22 @@ upa ~ method_graph * C(question_type, Treatment(reference=参照))
 
 `OrderedModel(..., distr="logit")`，比例优势模型。UPA、UPC 各拟合一次。自变量只有 `method_graph`，设计矩阵不含截距列，切点由模型估计。不放题型，因此它检查的是边际方法差，不检查方法×题型。优化器用 `bfgs`，`disp=False`。
 
-标准误用按参与者聚类的稳健标准误，不用参与者固定效应：
+标准误用按参与者聚类的稳健标准误。每人题量小，参与者固定效应会多出一批附带参数，并占用人内的方法对比。聚类标准误保留一个总体的方法系数，只把同一人的两行和多题当成相关。
+
+参与者不少于 2 人时，协方差类型直接传给 `fit`，拟合后 `cov_type == "cluster"`，`bse` 就是聚类标准误，`se_type` 写 `cluster`：
 
 ```python
-point = OrderedModel(outcome, exog[["method_graph"]], distr="logit").fit(
-    method="bfgs", disp=False
+OrderedModel(outcome, exog[["method_graph"]], distr="logit").fit(
+    method="bfgs",
+    disp=False,
+    cov_type="cluster",
+    cov_kwds={"groups": participant_id},
 )
-point.get_robustcov_results(cov_type="cluster", groups=participant_id, use_t=False)
 ```
 
-先得到极大似然估计，再换成按参与者聚类的协方差。`OrderedModel.fit` 会把结果包进 `OrderedResults`，聚类协方差放在拟合之后的这一步，避免包装时丢掉 `cov_type`。
+参与者少于 2 人时不传 `cov_type`，`se_type` 写 `model`，`note` 写「聚类数少于 2，使用模型标准误」。
 
-每人题量小。参与者固定效应会多出一批附带参数，并占用人内的方法对比。聚类标准误保留一个总体的方法系数，只把同一人的两行和多题当成相关。聚类数少于 2，或这一步抛错时，退回模型标准误，`se_type` 写 `model`，并在 `note` 说明。否则 `se_type` 为 `cluster`。
-
-系数为正表示图谱一侧更倾向于更高的分数档。p 用双侧正态近似（\(z = \hat\beta / \mathrm{se}\)），不用簇数减一的 t。阈值参数经 `transform_threshold_params` 还原成切点（含两端无穷）后，去掉无穷，按「低档|高档」写入；方法系数不参与这个变换。
+系数为正表示图谱一侧更倾向于更高的分数档。p 用双侧正态近似（\(z = \hat\beta / \mathrm{se}\)），不用簇数减一的 t。`OrderedModel` 的参数名里还有优化用的阈值增量（如 `1/2`）。这些不写入结果。写入的阈值是 `transform_threshold_params` 还原后的切点，去掉两端无穷，项名只有 `cut:低档|高档`。方法系数不参与这个变换。
 
 局限：比例优势假设（各切点共享同一个方法系数）。题目相关只进了聚类标准误，没有题目随机效应。参与者少于 6 人时仍报告系数，并写明簇很少，聚类标准误不可靠。观察到的分数档少于模型所需档数时，拟合失败并记入 `note`。
 
@@ -341,4 +343,4 @@ point.get_robustcov_results(cov_type="cluster", groups=participant_id, use_t=Fal
 
 ## 测试
 
-`tests/test_study_analysis.py` 用 `tmp_path` 写 CSV，不写 `data/`。覆盖：参与者层面平均差；上面的 Wilcoxon 与 \(r_{rb}\) 已知例子；胜率、负率、平、`both_bad`；准确率；Holm 已知例子；κ 已知例子；某人缺某类题时该类不含此人；练习行排除；跳过原因与失败计数，且失败题仍在均值里；RQ4 平均差；`use_statsmodels=False` 时写出 `score_long.csv`、不写 `sensitivity_coefficients.csv`，报告含「未运行：缺 statsmodels」；报告文件含样本、主终点和「分析层级」。
+`tests/test_study_analysis.py` 用 `tmp_path` 写 CSV，不写 `data/`。覆盖：参与者层面平均差；上面的 Wilcoxon 与 \(r_{rb}\) 已知例子；胜率、负率、平、`both_bad`；准确率；Holm 已知例子；κ 已知例子；某人缺某类题时该类不含此人；练习行排除；跳过原因与失败计数，且失败题仍在均值里；RQ4 平均差；`use_statsmodels=False` 时写出 `score_long.csv`、不写 `sensitivity_coefficients.csv`，报告含「未运行：缺 statsmodels」；报告文件含样本、主终点和「分析层级」。statsmodels 可导入时，用至少两名参与者的小数据拟合序数模型，`method_graph` 行的 `se_type` 为 `cluster`；环境里没有 statsmodels 时该测试跳过。
