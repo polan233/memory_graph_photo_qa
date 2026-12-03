@@ -1,6 +1,6 @@
 # 对照对话与打分
 
-问答流程已实现（`mgx/ask/`，规格 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md`）。参与者单盲打分已实现（`mgx/study/`，规格 `docs/superpowers/specs/2026-11-11-study-session-design.md`）。检索指标尚未实现。
+问答流程已实现（`mgx/ask/`，规格 `docs/superpowers/specs/2026-10-16-photo-qa-chatbot-design.md`）。参与者单盲打分已实现（`mgx/study/`，规格 `docs/superpowers/specs/2026-11-11-study-session-design.md`）。知识打分已实现（规格 `docs/superpowers/specs/2026-12-03-knowledge-rating-design.md`）。检索指标尚未实现。
 
 ## Purpose
 
@@ -33,6 +33,16 @@ Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 
 - 回放 `/study/replay/<session_id>` 逐事件单步查看；也可拖入导出的 jsonl
 
 问答回放可以另导出成一个离线 HTML，供访谈时打开，不依赖本机服务。命令是 `python scripts/export_study_replay.py --participant <participant_id> --mode participant|researcher`，默认写到 `data/study_exports/<participant_id>-qa-<mode>.html`（该目录不进 git）。同一参与者的情境提示和自由提问按阶段列在左侧；练习 session 默认不导出，加上 `--include-practice` 才包含。文件内嵌缩略图（长边 256）和大图（长边 1024），以及 marked、DOMPurify 和页面样式。照片文件与媒体路由一样：`jpeg_path` 非空就用它，否则用 `path`。参与者版只重现当时看到的两栏、打分和跳过原因。研究者版在每栏旁标出方法，并标出联想照片的 `via` 和 `in_pool`、知识条目和拆解。规格见 `docs/superpowers/specs/2026-12-03-qa-replay-html-design.md`。
+
+## 知识打分
+
+问答结束后，研究者在 `/study/admin` 对同一 run、同一参与者建知识打分，打开 `/study/k/<session_id>`。日志在 `data/knowledge_sessions/<session_id>.jsonl`，不进问答的 `study_sessions`，所以问答的列表、fold、回放和 `ratings.csv` 不会读到它。若同一秒的 id 已被问答 session 占用，知识场顺延到下一秒。
+
+每人 12 条 pattern（`stable` / `contextual` / `evolving` 尽量各 4 条，不足时按这个顺序用剩余补）和 12 条 OmniQuery 知识（按所涉照片 `exif_time` 的中位时间把有时间的知识四等分，每段 3 条；没有时间的不抽）。该参与者在这个 run 上任何问答 session 里被引用过的知识不抽。抽样 seed 和结果写在 `session_created`。
+
+pattern 正文里的「人物#N」、顿号简写「、#N」和「至 #N」会对应到人脸聚类。每个聚类最多 4 张代表人脸，经 `GET /media/<run_id>/face/<unit_id>` 按检测时的 JPEG 像素框外扩后裁出。参与者能认的就填称呼，留空则整段里写成「某位常出现的人」；同一段里有两个及以上没起称呼的人时，按出现顺序加（甲）（乙）。称呼不写回图谱。
+
+24 条打乱后逐条打「符合」1–5。刻度在 `mgx/study/rubric.py` 的 `fit`。参与者接口和页面脚本不出现方法名、来源和知识 id，只用出示序号。导出 `knowledge_ratings.csv`，并放进 `/api/study/export.zip`。
 
 ## 还要做的
 
