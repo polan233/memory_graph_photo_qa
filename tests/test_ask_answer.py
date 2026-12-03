@@ -1,6 +1,8 @@
 import pytest
 
-from mgx.ask.answer import answer_question, ask_answer_model, build_prompt, default_generate, parse_citations
+from mgx.ask.answer import (
+    answer_question, ask_answer_model, build_prompt, default_generate, hide_person_labels, parse_citations,
+)
 
 
 PHOTOS = [
@@ -26,6 +28,9 @@ def test_build_prompt_lists_photos_and_knowledge():
     assert "[P12][P15]" in prompt
     assert "不要写成 [P12, P15]" in prompt
     assert "能用照片佐证的尽量引用照片" in prompt
+    assert "不要写「人物#数字」" in prompt
+    assert "一位常一起出现的朋友" in prompt
+    assert "几位同伴" in prompt
     assert "与问题无关的照片和知识不写、不引用" in prompt
     assert "证据不足就明说不确定" in prompt
     assert "简单的是非或单一事实问题仍然简短" in prompt
@@ -96,6 +101,26 @@ def test_answer_question_sends_text_only():
     assert out["model"] == ask_answer_model()
     assert sent["images"] == []
     assert "[P1] 2024-03-01T10:00:00 | 中国上海市 | 喝咖啡" in sent["prompt"]
+
+
+def test_hide_person_labels_replaces_cluster_numbers():
+    assert hide_person_labels("人物#4") == "一位常一起出现的人"
+    assert hide_person_labels("人物#4、#5、#6、#7") == "几位常一起出现的人"
+    assert hide_person_labels("人物#5、#6") == "几位常一起出现的人"
+    assert hide_person_labels("人物#4 至 #7") == "几位常一起出现的人"
+    assert hide_person_labels("人物#8至#6") == "几位常一起出现的人"
+    assert hide_person_labels("与人物#1（伴侣/情侣）同行") == "与一位常一起出现的人（伴侣/情侣）同行"
+    assert hide_person_labels("人物#4和人物#5") == "一位常一起出现的人和一位常一起出现的人"
+    assert hide_person_labels("没有编号，#5、#6 也不动") == "没有编号，#5、#6 也不动"
+
+
+def test_answer_hides_person_labels_but_keeps_raw_reply():
+    reply = " 和人物#4、#5、#6一起 [P1, P4] "
+    out = answer_question("和谁一起", {"photos": PHOTOS, "knowledge": KNOWLEDGE}, generate=lambda p, i: reply)
+    assert out["raw_reply"] == reply
+    assert out["answer"] == "和几位常一起出现的人一起 [P1, P4]"
+    assert "人物#" not in out["answer"]
+    assert out["cited_photo_ids"] == [1, 4]
 
 
 def test_answer_question_raises_when_model_fails():

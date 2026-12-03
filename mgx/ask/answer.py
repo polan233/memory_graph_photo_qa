@@ -10,12 +10,20 @@ from mgx.llm import QwenEngine, invoke_text_with_backoff
 
 _CITE_GROUP = re.compile(r"\[\s*((?:[PK]\d+\s*[,，、]\s*)*[PK]\d+)\s*\]")
 _CITE_ITEM = re.compile(r"([PK])(\d+)")
+# Same shapes as mgx.study.knowledge_text: 人物#N, 人物#N、#M, and 人物#N 至 #M.
+_PERSON_CHUNK = re.compile(
+    r"人物#(\d+)\s*至\s*#(\d+)|人物#(\d+)((?:、#\d+)+)|人物#(\d+)"
+)
+_PERSON_HASH = re.compile(r"#(\d+)")
+_ONE_PERSON = "一位常一起出现的人"
+_SEVERAL_PEOPLE = "几位常一起出现的人"
 
 ANSWER_PROMPT = """你是用户的个人照片记忆助手。下面是检索到的照片文字和知识，其中可能有和问题无关的内容。每张照片一行，依次是编号、时间、地点、描述，没有附带图像。
 
 先用一句话直接回答。
 再把检索结果中与问题相关的记忆尽量说全。问「几次」「哪些」「都有谁」时，逐一列出每一次或每一项，带上时间、地点和照片引用；同一件事发生在不同时间的照片也要考虑进去。
 - 每个具体说法后标依据：[P照片编号] 或 [K知识编号]。每个编号单独一个方括号，例如 [P12][P15]，不要写成 [P12, P15]。能用照片佐证的尽量引用照片。
+- 不要写「人物#数字」这类编号。提到人时用「一位常一起出现的朋友」「几位同伴」这类说法；照片描述里有的外貌或关系可以用。
 - 与问题无关的照片和知识不写、不引用。证据不足就明说不确定，不编造，不用无关内容凑数。
 - 篇幅随问题需要：简单的是非或单一事实问题仍然简短；需要列举时可以用简短的条目列表。全文一般不超过 500 字，不要寒暄和收尾总结。
 
@@ -50,6 +58,22 @@ def build_prompt(question: str, photos: list[dict], knowledge: list[dict]) -> st
         .replace("{knowledge}", knowledge_lines)
         .replace("{question}", question.strip())
     )
+
+
+def _person_count(match: re.Match) -> int:
+    if match.group(1) is not None:
+        start_n, end_n = int(match.group(1)), int(match.group(2))
+        return end_n - start_n + 1 if start_n <= end_n else 2
+    if match.group(3) is not None:
+        return 1 + len(_PERSON_HASH.findall(match.group(4)))
+    return 1
+
+
+def hide_person_labels(text: str) -> str:
+    """Replace face-cluster numbers. One id becomes one person; a list becomes several."""
+    def repl(match: re.Match) -> str:
+        return _ONE_PERSON if _person_count(match) == 1 else _SEVERAL_PEOPLE
+    return _PERSON_CHUNK.sub(repl, text or "")
 
 
 def parse_citations(answer: str, photos: list[dict], knowledge: list[dict]) -> tuple[list[int], list[str]]:
@@ -87,9 +111,10 @@ def answer_question(question: str, evidence: dict[str, Any], *, generate: Option
     reply = (generate or default_generate)(prompt, [])
     if reply is None:
         raise RuntimeError("answer model call failed")
-    cited_photos, cited_knowledge = parse_citations(reply, photos, knowledge)
+    shown = hide_person_labels(reply.strip())
+    cited_photos, cited_knowledge = parse_citations(shown, photos, knowledge)
     return {
-        "answer": reply.strip(),
+        "answer": shown,
         "cited_photo_ids": cited_photos,
         "cited_knowledge_ids": cited_knowledge,
         "prompt": prompt,
