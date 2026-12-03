@@ -65,6 +65,11 @@ def test_cited_photos_follow_first_mention_in_the_answer():
     assert [photo["photo_id"] for photo in panel["photos"]] == [4, 1, 3, 2]
 
 
+def test_grouped_citations_follow_first_mention():
+    panel = _panel([116, 102, 110, 111], "日本 [P102, P110、P111，P116]", [102, 110, 111, 116])
+    assert _shown_order(panel) == [(102, True), (110, True), (111, True), (116, True)]
+
+
 def test_repeated_citation_uses_the_first_occurrence():
     panel = _panel([1, 2, 3], "[P2] 然后 [P1][P2]", [2, 1])
     assert _shown_order(panel) == [(2, True), (1, True), (3, False)]

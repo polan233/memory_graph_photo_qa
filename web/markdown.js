@@ -31,21 +31,29 @@ function linkCitations(root, refs) {
     if (insideCode(textNode)) continue;
     const value = textNode.nodeValue;
     if (!value || !value.includes("[")) continue;
-    const pattern = /\[([PK])(\d+)\]/g;
+    const pattern = /\[\s*((?:[PK]\d+\s*[,，、]\s*)*[PK]\d+)\s*\]/g;
+    const itemPattern = /([PK])(\d+)/g;
     const next = document.createDocumentFragment();
     let cursor = 0;
     let replaced = false;
     for (const match of value.matchAll(pattern)) {
-      const n = Number(match[2]);
-      if (!citationAllowed(match[1], n, photoIds, knowledgeCount)) continue;
+      const items = [...match[1].matchAll(itemPattern)];
+      if (!items.some((item) => citationAllowed(item[1], Number(item[2]), photoIds, knowledgeCount))) continue;
       replaced = true;
       if (match.index > cursor) next.append(document.createTextNode(value.slice(cursor, match.index)));
-      const chip = document.createElement("span");
-      chip.className = "cite";
-      const label = `${match[1]}${n}`;
-      chip.dataset.ref = label;
-      chip.textContent = label;
-      next.append(chip);
+      for (const item of items) {
+        const n = Number(item[2]);
+        if (!citationAllowed(item[1], n, photoIds, knowledgeCount)) {
+          next.append(document.createTextNode(item[0]));
+          continue;
+        }
+        const chip = document.createElement("span");
+        chip.className = "cite";
+        const label = `${item[1]}${n}`;
+        chip.dataset.ref = label;
+        chip.textContent = label;
+        next.append(chip);
+      }
       cursor = match.index + match[0].length;
     }
     if (!replaced) continue;
@@ -72,4 +80,7 @@ function renderAnswer(text, refs) {
   return fragment;
 }
 
-window.renderAnswer = renderAnswer;
+if (typeof window !== "undefined") {
+  window.renderAnswer = renderAnswer;
+  window.linkCitations = linkCitations;
+}

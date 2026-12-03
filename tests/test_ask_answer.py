@@ -22,6 +22,9 @@ def test_build_prompt_lists_photos_and_knowledge():
     assert "与问题相关的记忆尽量说全" in prompt
     assert "逐一列出每一次或每一项" in prompt
     assert "同一件事发生在不同时间的照片也要考虑进去" in prompt
+    assert "每个编号单独一个方括号" in prompt
+    assert "[P12][P15]" in prompt
+    assert "不要写成 [P12, P15]" in prompt
     assert "能用照片佐证的尽量引用照片" in prompt
     assert "与问题无关的照片和知识不写、不引用" in prompt
     assert "证据不足就明说不确定" in prompt
@@ -38,6 +41,24 @@ def test_build_prompt_marks_empty_evidence():
 
 def test_parse_citations_keeps_only_passed_evidence():
     assert parse_citations("见 [P1][P9][P1]，参考 [K2][K7]", PHOTOS, KNOWLEDGE) == ([1], ["kb"])
+
+
+def test_parse_citations_reads_grouped_ids_in_first_seen_order():
+    photos = [{"photo_id": pid} for pid in (1, 2, 102, 110, 111, 116)]
+    knowledge = [{"id": "k1"}, {"id": "k2"}, {"id": "k3"}, {"id": "k4"}]
+    assert parse_citations("[P1]", photos, knowledge) == ([1], [])
+    assert parse_citations("[P1][P2]", photos, knowledge) == ([1, 2], [])
+    assert parse_citations("[P102, P110, P111, P116]", photos, knowledge) == ([102, 110, 111, 116], [])
+    assert parse_citations("[P1，P2]", photos, knowledge) == ([1, 2], [])
+    assert parse_citations("[P1、P2]", photos, knowledge) == ([1, 2], [])
+    assert parse_citations("[ P1 , P2 ]", photos, knowledge) == ([1, 2], [])
+    assert parse_citations("[K1, K3, K4]", photos, knowledge) == ([], ["k1", "k3", "k4"])
+    assert parse_citations("[K1，K2]", photos, knowledge) == ([], ["k1", "k2"])
+    assert parse_citations("[K1、K2]", photos, knowledge) == ([], ["k1", "k2"])
+    assert parse_citations("先 [K2] 再 [P116, P102, P116] 后 [P1][K2]", photos, knowledge) == (
+        [116, 102, 1], ["k2"],
+    )
+    assert parse_citations("[P1, 其他]", photos, knowledge) == ([], [])
 
 
 def test_answer_model_defaults_to_flash_without_thinking(monkeypatch):
