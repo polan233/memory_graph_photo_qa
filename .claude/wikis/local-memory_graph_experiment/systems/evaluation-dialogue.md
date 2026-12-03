@@ -34,6 +34,8 @@ Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 
 
 问答回放可以另导出成一个离线 HTML，供访谈时打开，不依赖本机服务。命令是 `python scripts/export_study_replay.py --participant <participant_id> --mode participant|researcher`，默认写到 `data/study_exports/<participant_id>-qa-<mode>.html`（该目录不进 git）。同一参与者的情境提示和自由提问按阶段列在左侧；练习 session 默认不导出，加上 `--include-practice` 才包含。文件内嵌缩略图（长边 256）和大图（长边 1024），以及 marked、DOMPurify 和页面样式。照片文件与媒体路由一样：`jpeg_path` 非空就用它，否则用 `path`。参与者版只重现当时看到的两栏、打分和跳过原因。研究者版在每栏旁标出方法，并标出联想照片的 `via` 和 `in_pool`、知识条目和拆解。规格见 `docs/superpowers/specs/2026-12-03-qa-replay-html-design.md`。
 
+RQ3 的对比指标和图谱联想统计用离线脚本计算，不进问答。`python scripts/analyze_rq3.py` 读 `data/study_sessions/`，并只读各 run 的 `graph.db` 与 `baseline.db`。默认跳过练习 session，写出 `data/study_exports/rq3_questions.csv` 与 `rq3_associations.csv`（该目录不进 git）。`--participant` 可重复，`--include-practice` 纳入练习，`--codes` 合并题型编码（多位编码者时优先空的 `coder`，否则取文件中的第一条），`--out-dir` 改输出目录。定义见 `docs/superpowers/specs/2026-12-03-rq3-metrics-design.md`。
+
 ## 知识打分
 
 问答结束后，研究者在 `/study/admin` 对同一 run、同一参与者建知识打分，打开 `/study/k/<session_id>`。日志在 `data/knowledge_sessions/<session_id>.jsonl`，不进问答的 `study_sessions`，所以问答的列表、fold、回放和 `ratings.csv` 不会读到它。若同一秒的 id 已被问答 session 占用，知识场顺延到下一秒。
