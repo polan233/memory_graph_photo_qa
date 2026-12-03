@@ -1,8 +1,11 @@
 import json
+import sqlite3
 from datetime import datetime
 
 import pytest
 
+from mgx.baseline.store import insert_baseline_meta, read_baseline_meta
+from mgx.photo_io.manifest import run_dir
 from mgx.study import store
 
 
@@ -22,10 +25,53 @@ def test_create_session_writes_header(root):
     assert isinstance(head["seed"], int)
     assert head["rubric"]["upa"]["levels"]["5"]
     env = head["environment"]
-    assert set(env) == {"git_commit", "git_dirty", "models", "retrieval", "run"}
+    assert set(env) == {"git_commit", "git_dirty", "models", "retrieval", "run", "baseline_meta"}
+    assert env["baseline_meta"] is None
+    assert set(env["retrieval"]) >= {
+        "photo_limit", "knowledge_limit", "expand_limit", "knowledge_min_score",
+        "seed_count", "domain_limit", "address_edge_min_weight", "edge_min_weight",
+    }
     assert set(env["models"]) == {"plan", "answer", "embedding", "vlm", "ocr"}
     assert env["run"]["photo_count"] > 0
     assert env["run"]["graph_knowledge"] and env["run"]["baseline_knowledge"]
+
+
+def test_snapshot_records_retrieval_constants_and_baseline_meta(root, monkeypatch):
+    monkeypatch.setenv("MGX_ASK_EDGE_MIN_WEIGHT", "0.42")
+    run_id, data_root = root
+    path = run_dir(run_id, data_root=data_root) / "baseline.db"
+    conn = sqlite3.connect(path)
+    insert_baseline_meta(
+        conn, window_size=9, step=3, enable_merge=False, merge_size=5, merge_step=1,
+        text_model="qwen-test", photo_count=4, built_at="2026-12-03T01:02:03.000+00:00",
+    )
+    conn.commit()
+    conn.close()
+    env = store.environment_snapshot(run_id, data_root)
+    assert env["retrieval"]["seed_count"] == 5
+    assert env["retrieval"]["domain_limit"] == {"graph": 30, "baseline": 30}
+    assert env["retrieval"]["address_edge_min_weight"] == 0.85
+    assert env["retrieval"]["edge_min_weight"] == 0.42
+    assert env["baseline_meta"] == {
+        "window_size": 9,
+        "step": 3,
+        "enable_merge": False,
+        "merge_size": 5,
+        "merge_step": 1,
+        "text_model": "qwen-test",
+        "built_at": "2026-12-03T01:02:03.000+00:00",
+        "photo_count": 4,
+    }
+    conn = sqlite3.connect(path)
+    conn.execute("DROP TABLE baseline_meta")
+    conn.commit()
+    conn.close()
+    assert store.environment_snapshot(run_id, data_root)["baseline_meta"] is None
+    names = sqlite3.connect(path).execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='baseline_meta'"
+    ).fetchone()
+    assert names is None
+    assert read_baseline_meta(path.parent / "missing.db") is None
 
 
 def test_create_session_rejects_bad_input(root, tmp_path):

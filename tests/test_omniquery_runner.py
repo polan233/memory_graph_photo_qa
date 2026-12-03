@@ -92,6 +92,43 @@ def test_runner_writes_report_without_graph(tmp_path: Path):
     assert not (tmp_path / "runs" / run_id / "graph.db").exists()
 
 
+def test_runner_writes_effective_baseline_meta(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ENABLE_MERGE", "true")
+    monkeypatch.setenv("TOPIC_WINDOW_SIZE", "5")
+    monkeypatch.setenv("TOPIC_WINDOW_STEP", "3")
+    monkeypatch.setenv("MERGE_SIZE", "6")
+    monkeypatch.setenv("MERGE_STEP", "2")
+    monkeypatch.setenv("TOPIC_TEXT_MODEL", "qwen-test-model")
+    run_id, _ = _make_run(tmp_path)
+    prompts: list = []
+
+    run_omniquery_baseline(run_id, data_root=tmp_path, invoke_text=_invoke_text(prompts))
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    rows = conn.execute(
+        "SELECT window_size, step, enable_merge, merge_size, merge_step, text_model, photo_count, built_at FROM baseline_meta"
+    ).fetchall()
+    conn.close()
+    assert len(rows) == 1
+    assert rows[0][:7] == (5, 3, 0, 6, 2, "qwen-test-model", 1)
+    assert rows[0][7]
+    assert prompts
+
+
+def test_runner_info_only_records_merge_forced_off(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ENABLE_MERGE", "true")
+    monkeypatch.setenv("TOPIC_WINDOW_SIZE", "4")
+
+    def invoke_text(prompt):
+        raise AssertionError("info_only must not extract topics")
+
+    run_id, _ = _make_run(tmp_path)
+    run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True, invoke_text=invoke_text)
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    row = conn.execute("SELECT window_size, enable_merge, photo_count FROM baseline_meta").fetchone()
+    conn.close()
+    assert row == (4, 0, 1)
+
+
 def test_runner_info_only_and_manifest_path_fallback(tmp_path: Path):
     run_id, photo = _make_run(tmp_path, jpeg_path=None)
 

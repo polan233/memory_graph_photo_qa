@@ -13,8 +13,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from mgx.ask.answer import ask_answer_model
+from mgx.ask.baseline_retrieve import DOMAIN_LIMIT as BASELINE_DOMAIN_LIMIT
+from mgx.ask.graph_retrieve import (
+    ADDRESS_EDGE_MIN_WEIGHT,
+    DOMAIN_LIMIT as GRAPH_DOMAIN_LIMIT,
+    SEED_COUNT,
+    ask_edge_min_weight,
+)
 from mgx.ask.plan import ask_plan_model
 from mgx.ask.service import retrieval_params
+from mgx.baseline.store import read_baseline_meta
 from mgx.graph.common import TEXT_EMBED_MODEL
 from mgx.photo_io.manifest import load_manifest, run_dir
 from mgx.study.rubric import RUBRIC
@@ -88,6 +96,11 @@ def environment_snapshot(run_id: str, data_root: Path) -> dict:
     base = run_dir(run_id, data_root=data_root)
     graph_db = base / "graph.db"
     baseline_db = base / "baseline.db"
+    retrieval = retrieval_params()
+    retrieval["seed_count"] = SEED_COUNT
+    retrieval["domain_limit"] = {"graph": GRAPH_DOMAIN_LIMIT, "baseline": BASELINE_DOMAIN_LIMIT}
+    retrieval["address_edge_min_weight"] = ADDRESS_EDGE_MIN_WEIGHT
+    retrieval["edge_min_weight"] = ask_edge_min_weight()
     return {
         "git_commit": _git("rev-parse", "HEAD").strip(),
         "git_dirty": bool(_git("status", "--porcelain").strip()),
@@ -98,7 +111,8 @@ def environment_snapshot(run_id: str, data_root: Path) -> dict:
             "vlm": vlm_model(),
             "ocr": ocr_model(),
         },
-        "retrieval": retrieval_params(),
+        "retrieval": retrieval,
+        "baseline_meta": read_baseline_meta(baseline_db),
         "run": {
             "photo_count": manifest["photo_count"],
             "graph_knowledge": _knowledge_counts(graph_db),

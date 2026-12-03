@@ -24,4 +24,6 @@ def test_graph_db_has_knowledge_embeddings(tmp_path):
 
 
 def test_baseline_db_has_retrieval_tables(tmp_path):
-    assert {"knowledge_embeddings", "photo_field_embeddings"} <= _tables(connect_baseline_db(tmp_path / "baseline.db"))
+    assert {"knowledge_embeddings", "photo_field_embeddings", "baseline_meta"} <= _tables(
+        connect_baseline_db(tmp_path / "baseline.db")
+    )

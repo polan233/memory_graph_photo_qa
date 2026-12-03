@@ -40,10 +40,15 @@ _DOMAIN_EDGES = {
 }
 
 
+def ask_edge_min_weight() -> float:
+    """Effective non-address edge threshold (`MGX_ASK_EDGE_MIN_WEIGHT`, default 0.8)."""
+    return float(os.getenv("MGX_ASK_EDGE_MIN_WEIGHT", "0.8"))
+
+
 def _edge_min_weight(table: str) -> float:
     if table == "address_edge":
         return ADDRESS_EDGE_MIN_WEIGHT
-    return float(os.getenv("MGX_ASK_EDGE_MIN_WEIGHT", "0.8"))
+    return ask_edge_min_weight()
 
 
 def _squash(text: str) -> str:

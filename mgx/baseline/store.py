@@ -69,6 +69,17 @@ CREATE TABLE IF NOT EXISTS photo_field_embeddings (
     PRIMARY KEY (photo_id, field, text_hash, model)
 );
 CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
+CREATE TABLE IF NOT EXISTS baseline_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    window_size INTEGER NOT NULL,
+    step INTEGER NOT NULL,
+    enable_merge INTEGER NOT NULL,
+    merge_size INTEGER NOT NULL,
+    merge_step INTEGER NOT NULL,
+    text_model TEXT NOT NULL,
+    built_at TEXT NOT NULL,
+    photo_count INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS knowledge_embeddings (
     knowledge_id TEXT NOT NULL,
     model TEXT NOT NULL,
@@ -84,6 +95,48 @@ _PHOTO_COLUMNS = (
     "address_admin_json", "objects", "environment", "activity", "caption",
     "text_blocks", "all_text", "fuzzy_time", "fuzzy_location", "people", "note",
 )
+
+
+_META_COLUMNS = (
+    "window_size", "step", "enable_merge", "merge_size", "merge_step", "text_model", "built_at", "photo_count",
+)
+
+
+def insert_baseline_meta(
+    conn: sqlite3.Connection,
+    *,
+    window_size: int,
+    step: int,
+    enable_merge: bool,
+    merge_size: int,
+    merge_step: int,
+    text_model: str,
+    photo_count: int,
+    built_at: str | None = None,
+) -> None:
+    when = built_at or datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    conn.execute(
+        f"INSERT INTO baseline_meta (id, {', '.join(_META_COLUMNS)}) VALUES (1, {', '.join('?' * len(_META_COLUMNS))})",
+        (window_size, step, int(bool(enable_merge)), merge_size, merge_step, text_model, when, photo_count),
+    )
+
+
+def read_baseline_meta(path: Path) -> dict | None:
+    """One build-config row, or None when the file, table, or row is missing."""
+    if not path.is_file():
+        return None
+    with sqlite3.connect(path) as conn:
+        found = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='baseline_meta'"
+        ).fetchone()
+        row = None
+        if found:
+            row = conn.execute(f"SELECT {', '.join(_META_COLUMNS)} FROM baseline_meta LIMIT 1").fetchone()
+    if row is None:
+        return None
+    data = dict(zip(_META_COLUMNS, row))
+    data["enable_merge"] = bool(data["enable_merge"])
+    return data
 
 
 def connect_baseline_db(path: Path) -> sqlite3.Connection:
