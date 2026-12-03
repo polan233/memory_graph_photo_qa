@@ -205,11 +205,13 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 
 ## 7. 回答（`answer.py`）
 
-两边同一份中文提示词，一次多模态 `qwen3.8-max` 调用（`QwenEngine.generate`，`invoke_text_with_backoff`）：
+2026-12-03 修订：作者试点里回答生成只要一两秒，参与者 UPC 偏低，检索到的相关照片也很少被引用。两边仍用同一份提示词，措辞不偏向任何一种检索。篇幅随问题需要：简单的是非或单一事实仍然简短；需要列举时可以逐条列出。全文一般不超过 500 字。
 
-- 照片：选中的照片（含扩展），每张长边缩到 1024 后以 JPEG base64 data URL 传入，顺序与文字行一致。文字部分每张一行：`[P<photo_id>] 时间 | 地点 | 描述`。图谱读节点 payload：图片 `image_path`，时间 `time.absolute`，地点 `location.full`，描述 `ai_event`；baseline 读 `photo_info`：图片 `jpeg_path`，时间 `exif_time`，地点 `address_full`，描述 `caption`
+两边同一份中文提示词，一次文本调用（`MGX_ASK_ANSWER_MODEL`，默认 `qwen3.8-flash`，关闭思考）。不附带照片图像，输入格式与 2026-11-06 的时延修订相同：
+
+- 照片：每张一行 `[P<photo_id>] 时间 | 地点 | 描述`。图谱读节点 payload：时间 `time.absolute`，地点 `location.full`，描述 `ai_event`；baseline 读 `photo_info`：时间 `exif_time`，地点 `address_full`，描述 `caption`
 - 知识：每条一行 `[K<序号>] 标题：摘要`，序号从 1 开始，按检索排序
-- 指令：检索结果里无关的照片和知识不写、不引用；只回答所问，不补充问题没问的内容；先一句直接回答，必要时再不超过三句，全文不超过 150 字。用 `[P12]`、`[K3]` 引用；证据不足就说明不知道或无法确定，不编造
+- 指令：先用一句话直接回答。再把检索结果中与问题相关的记忆尽量说全；问「几次」「哪些」「都有谁」时，逐一列出每一次或每一项，带上时间、地点和照片引用，同一件事发生在不同时间的照片也要考虑进去。每个具体说法后标 `[P照片编号]` 或 `[K知识编号]`，能用照片佐证的尽量引用照片。与问题无关的照片和知识不写、不引用。证据不足就明说不确定，不编造，不用无关内容凑数。需要列举时可以用简短的条目列表（前端按 Markdown 渲染，见 `web/markdown.js`）。全文一般不超过 500 字，不要寒暄和收尾总结。引用抽取仍是 `\[P(\d+)\]`、`\[K(\d+)\]`
 
 返回 `{"answer": str, "cited_photo_ids": [...], "cited_knowledge_ids": [...]}`。引用用正则 `\[P(\d+)\]`、`\[K(\d+)\]` 从回答里抽，只保留本次传入的照片 id 和知识序号，知识序号换回 `akb_knowledge.id`。
 

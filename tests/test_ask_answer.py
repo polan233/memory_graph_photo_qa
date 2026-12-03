@@ -18,10 +18,18 @@ def test_build_prompt_lists_photos_and_knowledge():
     assert "（无图像）" not in prompt
     assert "[K2] 爱聚会：周末聚会" in prompt
     assert prompt.rstrip().endswith("问题：我喝过咖啡吗")
-    assert "与问题无关的照片和知识不要写入回答，也不要引用" in prompt
-    assert "不要补充问题没问的时间、地点、人物、经过或感想" in prompt
-    assert "全文不超过 150 字" in prompt
-    assert "先一句直接回答" in prompt
+    assert "先用一句话直接回答" in prompt
+    assert "与问题相关的记忆尽量说全" in prompt
+    assert "逐一列出每一次或每一项" in prompt
+    assert "同一件事发生在不同时间的照片也要考虑进去" in prompt
+    assert "能用照片佐证的尽量引用照片" in prompt
+    assert "与问题无关的照片和知识不写、不引用" in prompt
+    assert "证据不足就明说不确定" in prompt
+    assert "简单的是非或单一事实问题仍然简短" in prompt
+    assert "简短的条目列表" in prompt
+    assert "全文一般不超过 500 字" in prompt
+    assert "不要寒暄和收尾总结" in prompt
+    assert "150 字" not in prompt
 
 
 def test_build_prompt_marks_empty_evidence():
