@@ -183,14 +183,17 @@ def test_cross_experience_same_different_and_missing_exif():
     assert rq3.cross_experience("A", ["A", None]) is False
     assert rq3.cross_experience("A", ["B", None]) is None
     assert rq3.cross_experience("B", []) is None
-    assert rq3.source_seed_ids(
+    ids, outside = rq3.source_seed_ids(
         [
             _via("person_edge", 5, 1),
             _via("person_edge", 5, 0.9),
             _via("address_edge", 2, 0.8),
+            _via("object_edge", 7, 0.7),
         ],
         5,
-    ) == [2]
+        {2, 5},
+    )
+    assert ids == [2] and outside == 3
 
 
 def test_cross_window_uses_sorted_baseline_and_meta(tmp_path):
@@ -205,7 +208,9 @@ def test_cross_window_uses_sorted_baseline_and_meta(tmp_path):
     assert rq3.cross_window(7, [8], timeline) is False
     assert rq3.cross_window(1, [2, 8], timeline) is False
     assert rq3.cross_window(1, [8, 9], timeline) is True
-    assert rq3.cross_window(99, [1], timeline) is True
+    assert rq3.cross_window(99, [1], timeline) is None
+    assert rq3.cross_window(1, [99], timeline) is None
+    assert rq3.cross_window(1, [2, 99], timeline) is None
     assert rq3.cross_window(1, [], timeline) is None
     assert _tables(default_db) == ["photo_info"]
 
@@ -292,21 +297,25 @@ def test_codes_prefer_blank_coder_else_first_row(tmp_path):
     path.write_text(
         "\ufeffsession_id,turn,type,coder\n"
         "s,1,direct,ann\n"
-        "s,1, aggregate ,\n"
+        "s,1, aggregation ,\n"
         "s,1,knowledge,\n"
         "s,2,direct,ann\n"
-        "s,2,aggregate,bob\n"
+        "s,2,aggregation,bob\n"
         "s,3,direct,ann\n"
-        "s,3,final,   \n",
+        "s,3,other,   \n",
         encoding="utf-8",
     )
     codes = rq3.load_codes(path)
-    assert codes[("s", 1)] == "aggregate"
+    assert codes[("s", 1)] == "aggregation"
     assert codes[("s", 2)] == "direct"
-    assert codes[("s", 3)] == "final"
+    assert codes[("s", 3)] == "other"
     bare = tmp_path / "bare.csv"
-    bare.write_text("session_id,turn,type\ns,4,direct\ns,4,aggregate\n", encoding="utf-8")
+    bare.write_text("session_id,turn,type\ns,4,direct\ns,4,aggregation\n", encoding="utf-8")
     assert rq3.load_codes(bare)[("s", 4)] == "direct"
+    bad = tmp_path / "bad.csv"
+    bad.write_text("session_id,turn,type\ns,1,direct\ns,2,lookup\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="第 3 行"):
+        rq3.load_codes(bad)
 
 
 def _summary_case(tmp_path):
@@ -414,9 +423,9 @@ def _summary_case(tmp_path):
     codes.write_text(
         "\ufeffsession_id,turn,type,coder\n"
         f"{sid},1,direct,ann\n"
-        f"{sid},1,aggregate,\n"
+        f"{sid},1,aggregation,\n"
         f"{sid},1,knowledge,\n"
-        f"{sid},2,lookup,bob\n",
+        f"{sid},2,other,bob\n",
         encoding="utf-8",
     )
     return data_root, codes, sid
@@ -431,7 +440,7 @@ def test_summary_case_metrics_codes_and_csv(tmp_path):
     first, second = questions
     assert first["seeds"] == [1, 2, 3, 5, 6]
     assert 7 not in first["seeds"] and 9 not in first["seeds"]
-    assert first["question_type"] == "aggregate"
+    assert first["question_type"] == "aggregation"
     assert first["status"] == "submitted"
     assert (first["graph_upa"], first["graph_upc"], first["baseline_upa"], first["baseline_upc"]) == (5, 4, 2, 3)
     assert first["graph_cited_segments"] == 2 and first["graph_cited_no_exif"] == 0
@@ -457,27 +466,33 @@ def test_summary_case_metrics_codes_and_csv(tmp_path):
     assert by_id[8]["cross_experience"] == 0 and by_id[8]["segment"] == SEG_A
     assert by_id[4]["in_pool"] is None and by_id[4]["segment"] is None and by_id[4]["cross_experience"] is None
     assert by_id[4]["unique"] == 0
-    assert by_id[10]["seed_ids"] == "1|4" and by_id[10]["main_cue"] == "物件"
+    assert by_id[10]["seed_ids"] == "1" and by_id[10]["outside_seeds"] == 1 and by_id[10]["main_cue"] == "物件"
     assert by_id[10]["cross_experience"] == 0 and by_id[10]["adopted"] == 1 and by_id[10]["unique"] == 1
     assert by_id[10]["segment"] == SEG_A
     assert second["status"] == "skipped"
-    assert second["question_type"] == "lookup"
+    assert second["question_type"] == "other"
     assert second["graph_upa"] is None and second["baseline_upc"] is None
-    assert second["cited_jaccard"] is None
+    assert second["cited_jaccard"] is None and second["only_graph_cited"] is None
+    assert second["baseline_cited_segments"] is None and second["baseline_cited_no_exif"] is None
+    assert second["unique_count"] is None and second["unique_adopted_count"] is None
+    assert second["has_unique_assoc_cited"] is None
+    assert second["graph_cited_segments"] == 0
     assert second["graph_failed"] == 0 and second["baseline_failed"] == 1
     assert second["seeds"] == [1]
     skipped_assoc = next(row for row in associations if row["turn"] == 2)
     assert skipped_assoc["photo_id"] == 3 and skipped_assoc["in_pool"] == 0
     assert skipped_assoc["cross_experience"] == 1 and skipped_assoc["cross_window"] == 0
-    assert skipped_assoc["unique"] == 0 and skipped_assoc["adopted"] == 0
+    assert skipped_assoc["unique"] is None and skipped_assoc["adopted"] == 0
 
     stats = rq3.summarize(questions, associations, practice_skipped=practice_skipped)
     assert stats["question_count"] == 2 and stats["skipped_count"] == 1
     assert stats["assoc_questions"] == 2 and stats["assoc_count"] == 5
     assert stats["pure_count"] == 3 and stats["pool_missing"] == 1 and stats["filler_count"] == 1
     assert stats["pure_adopted"] == 2 and stats["filler_adopted"] == 0
-    assert stats["unique_adopted_mean"] == 1
+    assert stats["unique_adopted_mean"] == 2
+    assert stats["unique_unknown_questions"] == 1
     assert stats["unique_adopted_questions"] == 1 and stats["unique_adopted_total"] == 2
+    assert stats["via_outside_seed"] == 1 and stats["participant_count"] == 1
     assert stats["cross_experience_unique_adopted"] == 1 and stats["cross_window_unique_adopted"] == 2
     assert stats["main_cue"] == {"时间": 0, "地点": 1, "人物": 3, "照片描述": 0, "物件": 1}
     assert stats["multi_count"] == 2 and stats["multi_same"] == 1 and stats["multi_cross"] == 1
@@ -486,14 +501,18 @@ def test_summary_case_metrics_codes_and_csv(tmp_path):
     text = rq3.format_summary(stats)
     assert "题数：2（跳过 1）" in text
     assert "排除练习 session：1" in text
-    assert "联想发生率：2/2 = 1.000" in text
-    assert "纯联想占比：3/5 = 0.600（in_pool 缺失 1）" in text
-    assert "联想采用率：纯联想 2/3 = 0.667；补位 0/1 = 0.000" in text
-    assert "联想独有引用：每题平均 1.000；至少 1 张 1/2 = 0.500" in text
+    assert "联想发生率：2/2 = 1.000（无法判定 0）" in text
+    assert "纯联想占比：3/4 = 0.750（无法判定 1）" in text
+    assert "联想采用率：纯联想 2/3 = 0.667（无法判定 0）；补位 0/1 = 0.000（无法判定 0）" in text
+    assert "联想独有引用：每题平均 2.000（无法判定 1）；至少 1 张 1/1 = 1.000（无法判定 1）" in text
     assert "跨经历占比：1/2 = 0.500（无法判定 0）；跨窗占比：2/2 = 1.000（无法判定 0）" in text
     assert "主线索占比：时间 0/5 = 0.000，地点 1/5 = 0.200，人物 3/5 = 0.600，照片描述 0/5 = 0.000，物件 1/5 = 0.200（无主线索 0）" in text
-    assert "多线索汇聚占比：2/5 = 0.400；同一经历 1/2 = 0.500，跨经历 1/2 = 0.500" in text
+    assert "多线索汇聚占比：2/5 = 0.400；同一经历 1/2 = 0.500，跨经历 1/2 = 0.500（经历无法判定 1）" in text
     assert "线索开放题占比：时间 1/2 = 0.500，地点 1/2 = 0.500，人物 1/2 = 0.500，照片描述 2/2 = 1.000，物件 1/2 = 0.500" in text
+    assert "via 指向非种子：1" in text
+    assert "参与者数：1" in text
+    assert "纯联想占比：0.750（0.750–0.750，1 人）" in text
+    assert "联想独有引用每题平均：2.000（2.000–2.000，1 人）" in text
 
     out = tmp_path / "out"
     qpath, apath = rq3.write_reports(questions, associations, out)
@@ -505,6 +524,8 @@ def test_summary_case_metrics_codes_and_csv(tmp_path):
     assert qrows[0]["question"] == "上次旅行, 京都"
     assert qrows[0]["cited_jaccard"] == "0.1667"
     assert qrows[1]["status"] == "skipped" and qrows[1]["graph_upa"] == "" and qrows[1]["cited_jaccard"] == ""
+    assert qrows[1]["unique_count"] == "" and qrows[1]["baseline_cited_segments"] == ""
+    assert arows[-1]["unique"] == ""
     assert [row["photo_id"] for row in arows] == ["9", "8", "4", "10", "3"]
     assert arows[2]["in_pool"] == "" and arows[2]["segment"] == "" and arows[2]["cross_experience"] == ""
     assert _tables(data_root / "runs" / "run1" / "graph.db") == ["nodes"]
@@ -540,7 +561,7 @@ def test_seed_count_comes_from_the_session_and_defaults_to_five(tmp_path):
     )
     questions, associations, _ = rq3.analyze(data_root)
     assert questions[0]["seeds"] == [1, 2]
-    assert associations[0]["seed_ids"] == "3"
+    assert associations[0]["seed_ids"] == "" and associations[0]["outside_seeds"] == 1
     assert associations[0]["cross_window"] is None
     assert questions[0]["window_source"] == "default"
 
@@ -566,6 +587,40 @@ def test_seed_count_comes_from_the_session_and_defaults_to_five(tmp_path):
     assert rows[0]["status"] == "answered"
     assert rows[0]["graph_upa"] is None and rows[0]["baseline_upa"] is None
     assert rows[0]["seeds"] == [1, 2, 3, 4, 5]
+
+
+def test_graph_failure_blanks_graph_side_comparison(tmp_path):
+    data_root = tmp_path / "data"
+    _pack(
+        data_root, "P04-20261203-140000", "P04", "run-missing", "free",
+        [{
+            "turn": 1,
+            "question": "图谱失败",
+            "kind": "submitted",
+            "ratings": {"left": {"upa": 2, "upc": 2}, "right": {"upa": 4, "upc": 4}, "preference": "right", "comment": ""},
+            "shown": {
+                "turn": 1,
+                "query_id": "q",
+                "slots": {"left": "baseline", "right": "graph"},
+                "plan": _plan(),
+                "methods": {
+                    "graph": _panel(
+                        [_photo(1), _photo(9, True, [_via("person_edge", 1, 0.9)], False, True)],
+                        [9], "坏了", "fail",
+                    ),
+                    "baseline": _panel([_photo(1)], [1], "还在"),
+                },
+            },
+        }],
+    )
+    questions, associations, _ = rq3.analyze(data_root)
+    row = questions[0]
+    assert row["graph_failed"] == 1 and row["baseline_failed"] == 0
+    assert row["graph_cited_segments"] is None and row["graph_cited_no_exif"] is None
+    assert row["cited_jaccard"] is None and row["only_graph_cited"] is None
+    assert row["baseline_cited_segments"] == 0
+    assert row["unique_count"] == 1 and row["unique_adopted_count"] is None
+    assert associations[0]["unique"] == 1 and associations[0]["adopted"] is None
 
 
 def test_empty_directory_summary(tmp_path):

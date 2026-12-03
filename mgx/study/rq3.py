@@ -5,15 +5,17 @@
 baseline.db；AGENTS 里「两种检索互不读对方的库」只约束问答，不约束这份分析。
 
 - 种子：图谱 photos 里 expanded 为假的前 seed_count 张，缺省 5。不写入 CSV。
-- 联想记忆：expanded 为真。来源种子是 via 的 from_photo_id，去掉照片自己。
+- 联想记忆：expanded 为真。来源种子是 via 的 from_photo_id 与种子集合的交集。
 - 线索：time_day_edge / ai_time_edge → 时间；address_edge → 地点；person_edge → 人物；
   ai_event_edge / environment_edge → 照片描述；object_edge → 物件。
   主线索是 via 里权重最高的边，并列时取先出现的一条。
 - 开放线索：domain_queries 的键，加上非空的 time_range、people，经 _DOMAIN_EDGES 归类。
 - 跨经历：有来源种子与它同段则是同一经历；否则缺时段则为空；全部都不同段才是跨经历。
 - 跨窗：与每个来源种子都不在 baseline 时间序的同一个 iter_windows 窗口里。
+  照片或来源种子不在 photo_info 里则为空。
 - 纯联想：in_pool 为假。被采用：在图谱 cited_photo_ids。独有：不在滑窗栏 photos。
-- 联想独有引用：被采用且独有。
+  滑窗失败时独有留空；任一侧失败时引用比较留空。占比的分母只含能判定的条目。
+- 联想独有引用：被采用且独有。题型只允许 direct、aggregation、knowledge、other。
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ EDGE_CATEGORY = {
 }
 DEFAULT_SEED_COUNT = 5
 DEFAULT_WINDOW = (7, 2)
+QUESTION_TYPES = frozenset({"direct", "aggregation", "knowledge", "other"})
 
 QUESTION_COLUMNS = [
     "session_id",
@@ -107,13 +110,14 @@ ORDER BY photo_id
 
 
 class Timeline:
-    def __init__(self, pairs: set[tuple[int, int]] | None, source: str):
+    def __init__(self, pairs: set[tuple[int, int]] | None, source: str, ids: set[int] | None = None):
         self.pairs = pairs
         self.source = source
+        self.ids = ids
 
     @property
     def available(self) -> bool:
-        return self.pairs is not None
+        return self.ids is not None
 
 
 def ro_connect(path: Path) -> sqlite3.Connection:
@@ -150,17 +154,22 @@ def _via_items(via) -> list[dict]:
     return [item for item in via if isinstance(item, dict) and "weight" in item]
 
 
-def source_seed_ids(via, photo_id: int) -> list[int]:
+def source_seed_ids(via, photo_id: int, seeds: set[int]) -> tuple[list[int], int]:
+    """来源种子是 via 与种子集合的交集。返回 (id 列表, 指向非种子的 via 条数)。"""
     seen = []
+    outside = 0
     for item in _via_items(via):
         raw = item.get("from_photo_id")
         if raw is None:
             continue
         pid = int(raw)
-        if pid == photo_id or pid in seen:
+        if pid == photo_id or pid not in seeds:
+            outside += 1
+            continue
+        if pid in seen:
             continue
         seen.append(pid)
-    return seen
+    return seen, outside
 
 
 def cue_fields(via) -> dict:
@@ -224,7 +233,9 @@ def cross_experience(photo_segment: str | None, seed_segments: list[str | None])
 
 
 def cross_window(photo_id: int, seed_ids: list[int], timeline: Timeline) -> bool | None:
-    if not seed_ids or not timeline.available:
+    if not seed_ids or timeline.ids is None:
+        return None
+    if photo_id not in timeline.ids or any(seed not in timeline.ids for seed in seed_ids):
         return None
     pairs = timeline.pairs or set()
     for seed in seed_ids:
@@ -314,13 +325,14 @@ def load_timeline(path: Path) -> Timeline:
     finally:
         conn.close()
     ordered = sort_memories([_memory(row) for row in rows])
+    known = {int(item["memory_id"]) for item in ordered}
     pairs: set[tuple[int, int]] = set()
     for _, window in iter_windows(ordered, size, step):
         ids = [int(item["memory_id"]) for item in window]
         for i, left in enumerate(ids):
             for right in ids[i + 1:]:
                 pairs.add((min(left, right), max(left, right)))
-    return Timeline(pairs, source)
+    return Timeline(pairs, source, known)
 
 
 def _id_set(values) -> set[int]:
@@ -391,10 +403,10 @@ def _score(scores: dict, key: str):
     return scores[key]
 
 
-def _association(photo, *, session_id, turn, cited, baseline_ids, segments, timeline) -> dict:
+def _association(photo, *, session_id, turn, cited, baseline_ids, segments, timeline, seeds) -> dict:
     pid = int(photo["photo_id"])
     via = photo.get("via")
-    seed_ids = source_seed_ids(via, pid)
+    seed_ids, outside = source_seed_ids(via, pid, seeds)
     cues = cue_fields(via)
     segment = segments.get(pid)
     seed_segments = [segments.get(seed) for seed in seed_ids]
@@ -414,6 +426,7 @@ def _association(photo, *, session_id, turn, cited, baseline_ids, segments, time
         "cross_experience": _flag(cross_experience(segment, seed_segments)),
         "cross_window": _flag(cross_window(pid, seed_ids, timeline)),
         "segment": segment,
+        "outside_seeds": outside,
     }
 
 
@@ -425,6 +438,7 @@ def build_question(state, turn, *, environment, segments, timeline, question_typ
     graph = graph_panel or {}
     baseline = baseline_panel or {}
     photos = graph.get("photos") if isinstance(graph.get("photos"), list) else []
+    seeds = seed_photo_ids(photos, resolve_seed_count(environment))
     cited_graph = _cited(graph)
     cited_baseline = _cited(baseline)
     baseline_ids = _panel_photo_ids(baseline)
@@ -439,11 +453,37 @@ def build_question(state, turn, *, environment, segments, timeline, question_typ
             baseline_ids=baseline_ids,
             segments=segments,
             timeline=timeline,
+            seeds=set(seeds),
         )
         for photo in photos
         if isinstance(photo, dict) and photo.get("expanded")
     ]
-    unique_adopted = [row for row in associations if row["adopted"] and row["unique"]]
+    graph_failed = _failed(graph_panel) == 1
+    baseline_failed = _failed(baseline_panel) == 1
+    unique_adopted = [row for row in associations if row["adopted"] == 1 and row["unique"] == 1]
+    adopted_count = sum(row["adopted"] for row in associations)
+    unique_count = sum(row["unique"] for row in associations)
+    unique_adopted_count = len(unique_adopted)
+    has_unique = int(bool(unique_adopted))
+    cross_exp_n = sum(row["cross_experience"] == 1 for row in unique_adopted)
+    cross_win_n = sum(row["cross_window"] == 1 for row in unique_adopted)
+    jac = jaccard(cited_graph, cited_baseline)
+    only_graph = len(cited_graph - cited_baseline)
+    only_baseline = len(cited_baseline - cited_graph)
+    if graph_failed:
+        for assoc in associations:
+            assoc["adopted"] = None
+        graph_segments = graph_missing = None
+        adopted_count = unique_adopted_count = has_unique = None
+        cross_exp_n = cross_win_n = None
+        jac = only_graph = only_baseline = None
+    if baseline_failed:
+        for assoc in associations:
+            assoc["unique"] = None
+        baseline_segments = baseline_missing = None
+        unique_count = unique_adopted_count = has_unique = None
+        cross_exp_n = cross_win_n = None
+        jac = only_graph = only_baseline = None
     scores = {"graph": {}, "baseline": {}}
     if turn["status"] == "submitted" and turn.get("ratings"):
         scores = _method_scores(shown.get("slots"), turn["ratings"])
@@ -465,41 +505,70 @@ def build_question(state, turn, *, environment, segments, timeline, question_typ
         "baseline_cited_segments": baseline_segments,
         "graph_cited_no_exif": graph_missing,
         "baseline_cited_no_exif": baseline_missing,
-        "cited_jaccard": jaccard(cited_graph, cited_baseline),
-        "only_graph_cited": len(cited_graph - cited_baseline),
-        "only_baseline_cited": len(cited_baseline - cited_graph),
-        "has_unique_assoc_cited": int(bool(unique_adopted)),
+        "cited_jaccard": jac,
+        "only_graph_cited": only_graph,
+        "only_baseline_cited": only_baseline,
+        "has_unique_assoc_cited": has_unique,
         "assoc_count": len(associations),
         "pure_assoc_count": sum(row["in_pool"] == 0 for row in associations),
-        "adopted_count": sum(row["adopted"] for row in associations),
-        "unique_count": sum(row["unique"] for row in associations),
-        "unique_adopted_count": len(unique_adopted),
-        "cross_experience_unique_adopted": sum(row["cross_experience"] == 1 for row in unique_adopted),
-        "cross_window_unique_adopted": sum(row["cross_window"] == 1 for row in unique_adopted),
+        "adopted_count": adopted_count,
+        "unique_count": unique_count,
+        "unique_adopted_count": unique_adopted_count,
+        "cross_experience_unique_adopted": cross_exp_n,
+        "cross_window_unique_adopted": cross_win_n,
         "opened_cues": opened_cues(shown.get("plan")),
         "graph_answer_chars": _chars(graph.get("answer")),
         "baseline_answer_chars": _chars(baseline.get("answer")),
-        "graph_failed": _failed(graph_panel),
-        "baseline_failed": _failed(baseline_panel),
+        "graph_failed": int(graph_failed),
+        "baseline_failed": int(baseline_failed),
         "window_source": timeline.source,
-        "seeds": seed_photo_ids(photos, resolve_seed_count(environment)),
+        "seeds": seeds,
     }
     return row, associations
+
+
+class _MarkedLines:
+    """DictReader 每读一行，line_no 停在该行。单行记录时就是这一行的行号。"""
+
+    def __init__(self, text: str):
+        self._lines = text.splitlines(keepends=True)
+        self.index = 0
+        self.line_no = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.index >= len(self._lines):
+            raise StopIteration
+        self.line_no = self.index + 1
+        line = self._lines[self.index]
+        self.index += 1
+        return line
+
+
+def _code_type(row: dict) -> str:
+    return (row.get("type") or "").strip()
 
 
 def load_codes(path: Path | None) -> dict[tuple[str, int], str]:
     if path is None:
         return {}
-    rows = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8-sig"))))
-    grouped: dict[tuple[str, int], list[dict]] = {}
-    for row in rows:
+    marked = _MarkedLines(path.read_text(encoding="utf-8-sig"))
+    reader = csv.DictReader(marked)
+    grouped: dict[tuple[str, int], list[tuple[int, dict]]] = {}
+    for row in reader:
+        type_ = _code_type(row)
+        if type_ and type_ not in QUESTION_TYPES:
+            allowed = "、".join(("direct", "aggregation", "knowledge", "other"))
+            raise ValueError(f"题型编码第 {marked.line_no} 行的 type 非法：{type_}（只允许 {allowed}）")
         key = ((row.get("session_id") or "").strip(), int(row["turn"]))
-        grouped.setdefault(key, []).append(row)
+        grouped.setdefault(key, []).append((marked.line_no, row))
     chosen = {}
     for key, group in grouped.items():
-        blank = [row for row in group if not (row.get("coder") or "").strip()]
-        pick = blank[0] if blank else group[0]
-        chosen[key] = (pick.get("type") or "").strip()
+        blank = [row for _, row in group if not (row.get("coder") or "").strip()]
+        pick = blank[0] if blank else group[0][1]
+        chosen[key] = _code_type(pick)
     return chosen
 
 
@@ -571,41 +640,144 @@ def analyze(data_root: Path, *, participants=(), include_practice: bool = False,
     return questions, associations, practice_skipped
 
 
-def summarize(questions: list[dict], associations: list[dict], *, practice_skipped: int = 0) -> dict:
-    question_count = len(questions)
-    unique_counts = [row["unique_adopted_count"] for row in questions]
+def _pool(questions: list[dict], associations: list[dict]) -> dict:
+    pure = [row for row in associations if row["in_pool"] == 0]
+    filler = [row for row in associations if row["in_pool"] == 1]
+    pure_known = [row for row in pure if row["adopted"] is not None]
+    filler_known = [row for row in filler if row["adopted"] is not None]
+    unique_values = [row["unique_adopted_count"] for row in questions if row["unique_adopted_count"] is not None]
     adopted_unique = [row for row in associations if row["adopted"] == 1 and row["unique"] == 1]
+    exp_known = [row for row in adopted_unique if row["cross_experience"] is not None]
+    win_known = [row for row in adopted_unique if row["cross_window"] is not None]
     same = [row for row in associations if row["cross_experience"] == 0]
     crossed = [row for row in associations if row["cross_experience"] == 1]
-    opened = {
-        cat: sum(cat in (row["opened_cues"] or "").split("|") for row in questions) for cat in CATEGORY_ORDER
-    }
     return {
-        "question_count": question_count,
-        "skipped_count": sum(row["status"] == "skipped" for row in questions),
-        "practice_skipped": practice_skipped,
+        "question_count": len(questions),
         "assoc_questions": sum(row["assoc_count"] >= 1 for row in questions),
         "assoc_count": len(associations),
-        "pure_count": sum(row["in_pool"] == 0 for row in associations),
+        "pure_count": len(pure),
         "pool_missing": sum(row["in_pool"] is None for row in associations),
-        "filler_count": sum(row["in_pool"] == 1 for row in associations),
-        "pure_adopted": sum(row["in_pool"] == 0 and row["adopted"] == 1 for row in associations),
-        "filler_adopted": sum(row["in_pool"] == 1 and row["adopted"] == 1 for row in associations),
-        "unique_adopted_mean": (sum(unique_counts) / question_count) if question_count else None,
-        "unique_adopted_questions": sum(count >= 1 for count in unique_counts),
+        "filler_count": len(filler),
+        "pure_adopted": sum(row["adopted"] == 1 for row in pure_known),
+        "pure_adopt_known": len(pure_known),
+        "pure_adopt_unknown": sum(row["adopted"] is None for row in pure),
+        "filler_adopted": sum(row["adopted"] == 1 for row in filler_known),
+        "filler_adopt_known": len(filler_known),
+        "filler_adopt_unknown": sum(row["adopted"] is None for row in filler),
+        "unique_values": unique_values,
+        "unique_unknown_questions": sum(row["unique_adopted_count"] is None for row in questions),
         "unique_adopted_total": len(adopted_unique),
-        "cross_experience_unique_adopted": sum(row["cross_experience"] == 1 for row in adopted_unique),
-        "cross_window_unique_adopted": sum(row["cross_window"] == 1 for row in adopted_unique),
+        "cross_experience_unique_adopted": sum(row["cross_experience"] == 1 for row in exp_known),
+        "cross_experience_known": len(exp_known),
         "cross_experience_unknown": sum(row["cross_experience"] is None for row in adopted_unique),
+        "cross_window_unique_adopted": sum(row["cross_window"] == 1 for row in win_known),
+        "cross_window_known": len(win_known),
         "cross_window_unknown": sum(row["cross_window"] is None for row in adopted_unique),
         "main_cue": {cat: sum(row["main_cue"] == cat for row in associations) for cat in CATEGORY_ORDER},
         "main_cue_empty": sum(not row["main_cue"] for row in associations),
         "multi_count": sum(row["multi_cue"] == 1 for row in associations),
         "same_count": len(same),
         "cross_count": len(crossed),
+        "experience_unknown": sum(row["cross_experience"] is None for row in associations),
         "multi_same": sum(row["multi_cue"] == 1 for row in same),
         "multi_cross": sum(row["multi_cue"] == 1 for row in crossed),
-        "opened": opened,
+        "opened": {
+            cat: sum(cat in (row["opened_cues"] or "").split("|") for row in questions) for cat in CATEGORY_ORDER
+        },
+        "via_outside_seed": sum(row.get("outside_seeds") or 0 for row in associations),
+    }
+
+
+def _rate(num, den) -> float | None:
+    if not den:
+        return None
+    return num / den
+
+
+def _person_rates(pool: dict) -> dict[str, float | None]:
+    unique_values = pool["unique_values"]
+    return {
+        "assoc_rate": _rate(pool["assoc_questions"], pool["question_count"]),
+        "pure_rate": _rate(pool["pure_count"], pool["pure_count"] + pool["filler_count"]),
+        "pure_adopt_rate": _rate(pool["pure_adopted"], pool["pure_adopt_known"]),
+        "filler_adopt_rate": _rate(pool["filler_adopted"], pool["filler_adopt_known"]),
+        "unique_mean": (sum(unique_values) / len(unique_values)) if unique_values else None,
+        "unique_question_rate": _rate(sum(value >= 1 for value in unique_values), len(unique_values)),
+        "cross_experience_rate": _rate(pool["cross_experience_unique_adopted"], pool["cross_experience_known"]),
+        "cross_window_rate": _rate(pool["cross_window_unique_adopted"], pool["cross_window_known"]),
+        "multi_rate": _rate(pool["multi_count"], pool["assoc_count"]),
+        "multi_same_rate": _rate(pool["multi_same"], pool["same_count"]),
+        "multi_cross_rate": _rate(pool["multi_cross"], pool["cross_count"]),
+        **{f"main:{cat}": _rate(pool["main_cue"][cat], pool["assoc_count"]) for cat in CATEGORY_ORDER},
+        **{f"opened:{cat}": _rate(pool["opened"][cat], pool["question_count"]) for cat in CATEGORY_ORDER},
+    }
+
+
+def _across(values: list[float | None]) -> dict:
+    known = [value for value in values if value is not None]
+    if not known:
+        return {"mean": None, "min": None, "max": None, "n": 0}
+    return {"mean": sum(known) / len(known), "min": min(known), "max": max(known), "n": len(known)}
+
+
+def _by_participant(questions: list[dict], associations: list[dict]) -> list[tuple[str, dict]]:
+    buckets: dict = {}
+    for row in questions:
+        bucket = buckets.setdefault(row["participant_id"], {"questions": [], "keys": set()})
+        bucket["questions"].append(row)
+        bucket["keys"].add((row["session_id"], row["turn"]))
+    people = []
+    for participant_id, bucket in buckets.items():
+        rows = [row for row in associations if (row["session_id"], row["turn"]) in bucket["keys"]]
+        people.append((participant_id, _pool(bucket["questions"], rows)))
+    return people
+
+
+def summarize(questions: list[dict], associations: list[dict], *, practice_skipped: int = 0) -> dict:
+    pool = _pool(questions, associations)
+    people = _by_participant(questions, associations)
+    rate_names = list(_person_rates(pool))
+    person_rates = [_person_rates(one) for _, one in people]
+    unique_values = pool["unique_values"]
+    return {
+        "question_count": pool["question_count"],
+        "skipped_count": sum(row["status"] == "skipped" for row in questions),
+        "practice_skipped": practice_skipped,
+        "assoc_questions": pool["assoc_questions"],
+        "assoc_count": pool["assoc_count"],
+        "pure_count": pool["pure_count"],
+        "pool_missing": pool["pool_missing"],
+        "classifiable_pool": pool["pure_count"] + pool["filler_count"],
+        "filler_count": pool["filler_count"],
+        "pure_adopted": pool["pure_adopted"],
+        "pure_adopt_known": pool["pure_adopt_known"],
+        "pure_adopt_unknown": pool["pure_adopt_unknown"],
+        "filler_adopted": pool["filler_adopted"],
+        "filler_adopt_known": pool["filler_adopt_known"],
+        "filler_adopt_unknown": pool["filler_adopt_unknown"],
+        "unique_adopted_mean": (sum(unique_values) / len(unique_values)) if unique_values else None,
+        "unique_known_questions": len(unique_values),
+        "unique_unknown_questions": pool["unique_unknown_questions"],
+        "unique_adopted_questions": sum(value >= 1 for value in unique_values),
+        "unique_adopted_total": pool["unique_adopted_total"],
+        "cross_experience_unique_adopted": pool["cross_experience_unique_adopted"],
+        "cross_experience_known": pool["cross_experience_known"],
+        "cross_experience_unknown": pool["cross_experience_unknown"],
+        "cross_window_unique_adopted": pool["cross_window_unique_adopted"],
+        "cross_window_known": pool["cross_window_known"],
+        "cross_window_unknown": pool["cross_window_unknown"],
+        "main_cue": pool["main_cue"],
+        "main_cue_empty": pool["main_cue_empty"],
+        "multi_count": pool["multi_count"],
+        "same_count": pool["same_count"],
+        "cross_count": pool["cross_count"],
+        "experience_unknown": pool["experience_unknown"],
+        "multi_same": pool["multi_same"],
+        "multi_cross": pool["multi_cross"],
+        "opened": pool["opened"],
+        "via_outside_seed": pool["via_outside_seed"],
+        "participant_count": len(people),
+        "participants": {name: _across([rates[name] for rates in person_rates]) for name in rate_names},
     }
 
 
@@ -615,30 +787,53 @@ def _ratio(count, total) -> str:
     return f"{count}/{total} = {count / total:.3f}"
 
 
+def _span(stat: dict) -> str:
+    if not stat["n"]:
+        return "—（—，0 人）"
+    return f"{stat['mean']:.3f}（{stat['min']:.3f}–{stat['max']:.3f}，{stat['n']} 人）"
+
+
 def format_summary(stats: dict) -> str:
     mean = "—" if stats["unique_adopted_mean"] is None else f"{stats['unique_adopted_mean']:.3f}"
     main = "，".join(
         f"{cat} {_ratio(stats['main_cue'][cat], stats['assoc_count'])}" for cat in CATEGORY_ORDER
     )
     opened = "，".join(f"{cat} {_ratio(stats['opened'][cat], stats['question_count'])}" for cat in CATEGORY_ORDER)
+    people = stats["participants"]
+    person_lines = [
+        f"联想发生率：{_span(people['assoc_rate'])}",
+        f"纯联想占比：{_span(people['pure_rate'])}",
+        f"纯联想采用率：{_span(people['pure_adopt_rate'])}",
+        f"补位采用率：{_span(people['filler_adopt_rate'])}",
+        f"联想独有引用每题平均：{_span(people['unique_mean'])}",
+        f"至少 1 张联想独有引用：{_span(people['unique_question_rate'])}",
+        f"跨经历占比：{_span(people['cross_experience_rate'])}",
+        f"跨窗占比：{_span(people['cross_window_rate'])}",
+        f"多线索汇聚占比：{_span(people['multi_rate'])}",
+        f"多线索同一经历：{_span(people['multi_same_rate'])}",
+        f"多线索跨经历：{_span(people['multi_cross_rate'])}",
+        "主线索占比：" + "，".join(f"{cat} {_span(people[f'main:{cat}'])}" for cat in CATEGORY_ORDER),
+        "线索开放题占比：" + "，".join(f"{cat} {_span(people[f'opened:{cat}'])}" for cat in CATEGORY_ORDER),
+    ]
     lines = [
         f"题数：{stats['question_count']}（跳过 {stats['skipped_count']}）",
         f"排除练习 session：{stats['practice_skipped']}",
-        f"联想发生率：{_ratio(stats['assoc_questions'], stats['question_count'])}",
-        f"纯联想占比：{_ratio(stats['pure_count'], stats['assoc_count'])}（in_pool 缺失 {stats['pool_missing']}）",
+        f"联想发生率：{_ratio(stats['assoc_questions'], stats['question_count'])}（无法判定 0）",
+        f"纯联想占比：{_ratio(stats['pure_count'], stats['classifiable_pool'])}（无法判定 {stats['pool_missing']}）",
         (
             "联想采用率："
-            f"纯联想 {_ratio(stats['pure_adopted'], stats['pure_count'])}；"
-            f"补位 {_ratio(stats['filler_adopted'], stats['filler_count'])}"
+            f"纯联想 {_ratio(stats['pure_adopted'], stats['pure_adopt_known'])}（无法判定 {stats['pure_adopt_unknown']}）；"
+            f"补位 {_ratio(stats['filler_adopted'], stats['filler_adopt_known'])}（无法判定 {stats['filler_adopt_unknown']}）"
         ),
         (
-            f"联想独有引用：每题平均 {mean}；"
-            f"至少 1 张 {_ratio(stats['unique_adopted_questions'], stats['question_count'])}"
+            f"联想独有引用：每题平均 {mean}（无法判定 {stats['unique_unknown_questions']}）；"
+            f"至少 1 张 {_ratio(stats['unique_adopted_questions'], stats['unique_known_questions'])}"
+            f"（无法判定 {stats['unique_unknown_questions']}）"
         ),
         (
-            f"跨经历占比：{_ratio(stats['cross_experience_unique_adopted'], stats['unique_adopted_total'])}"
+            f"跨经历占比：{_ratio(stats['cross_experience_unique_adopted'], stats['cross_experience_known'])}"
             f"（无法判定 {stats['cross_experience_unknown']}）；"
-            f"跨窗占比：{_ratio(stats['cross_window_unique_adopted'], stats['unique_adopted_total'])}"
+            f"跨窗占比：{_ratio(stats['cross_window_unique_adopted'], stats['cross_window_known'])}"
             f"（无法判定 {stats['cross_window_unknown']}）"
         ),
         f"主线索占比：{main}（无主线索 {stats['main_cue_empty']}）",
@@ -646,8 +841,13 @@ def format_summary(stats: dict) -> str:
             f"多线索汇聚占比：{_ratio(stats['multi_count'], stats['assoc_count'])}；"
             f"同一经历 {_ratio(stats['multi_same'], stats['same_count'])}，"
             f"跨经历 {_ratio(stats['multi_cross'], stats['cross_count'])}"
+            f"（经历无法判定 {stats['experience_unknown']}）"
         ),
         f"线索开放题占比：{opened}",
+        f"via 指向非种子：{stats['via_outside_seed']}",
+        f"参与者数：{stats['participant_count']}",
+        "参与者间均值与范围：",
+        *person_lines,
     ]
     return "\n".join(lines) + "\n"
 
