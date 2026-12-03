@@ -19,7 +19,6 @@ from mgx.study.knowledge_text import mention_numbers, render_text
 
 PATTERN_SOURCES = ("stable", "contextual", "evolving")
 PATTERN_QUOTA = 4
-OMNI_QUOTA = 3
 SAMPLE_EACH = 12
 
 
@@ -114,9 +113,9 @@ def sample_knowledge(
     baseline = _ro(base / "baseline.db")
     try:
         patterns = _load_patterns(graph, blocked)
-        omni, without_time = _load_omni(baseline, blocked)
+        timed, untimed = _load_omni(baseline, blocked)
         selected_patterns = _select_patterns(patterns, rng)
-        selected_omni, bounds = _select_omni(omni, rng)
+        selected_omni, bounds = _select_omni(timed, untimed, rng)
         persons = _persons(graph, base / "run.db", selected_patterns)
     finally:
         graph.close()
@@ -136,8 +135,8 @@ def sample_knowledge(
             "order": order,
         })
     return {
-        "sampler": "v1",
-        "omniquery_without_time": without_time,
+        "sampler": "v2",
+        "omniquery_without_time": len(untimed),
         "pattern": _pattern_report(patterns, selected_patterns),
         "quartile_bounds": bounds,
         "items": items,
@@ -186,10 +185,21 @@ def _load_patterns(conn: sqlite3.Connection, blocked: set[str]) -> list[dict]:
     return rows
 
 
-def _load_omni(conn: sqlite3.Connection, blocked: set[str]) -> tuple[list[dict], int]:
+def _omni_row(knowledge_id: str, summary: str, *, quartile, median) -> dict:
+    return {
+        "knowledge_id": knowledge_id,
+        "source": "omniquery",
+        "subtype": None,
+        "original_text": summary,
+        "time_quartile": quartile,
+        "median_time": median,
+    }
+
+
+def _load_omni(conn: sqlite3.Connection, blocked: set[str]) -> tuple[list[dict], list[dict]]:
     times = _photo_times(conn)
-    rows = []
-    without_time = 0
+    timed = []
+    untimed = []
     for record in conn.execute(
         "SELECT id, summary, knowledge_json FROM akb_knowledge WHERE knowledge_type='omniquery'"
     ):
@@ -199,18 +209,12 @@ def _load_omni(conn: sqlite3.Connection, blocked: set[str]) -> tuple[list[dict],
         payload = json.loads(record["knowledge_json"])
         memory_ids = payload.get("memory_ids") if isinstance(payload, dict) else None
         stamps = _stamps(memory_ids, times)
+        row_id = str(record["id"])
         if not stamps:
-            without_time += 1
+            untimed.append(_omni_row(row_id, summary, quartile="none", median=None))
             continue
-        rows.append({
-            "knowledge_id": str(record["id"]),
-            "source": "omniquery",
-            "subtype": None,
-            "original_text": summary,
-            "time_quartile": None,
-            "median_time": median_datetime(stamps),
-        })
-    return rows, without_time
+        timed.append(_omni_row(row_id, summary, quartile=None, median=median_datetime(stamps)))
+    return timed, untimed
 
 
 def _photo_times(conn: sqlite3.Connection) -> dict[int, datetime]:
@@ -267,13 +271,66 @@ def _select_patterns(rows: list[dict], rng: random.Random) -> list[dict]:
     return selected
 
 
-def _select_omni(rows: list[dict], rng: random.Random) -> tuple[list[dict], list[dict]]:
-    if len(rows) < SAMPLE_EACH:
+def largest_remainder_quotas(sizes: list[int], seats: int) -> list[int]:
+    """Hamilton apportionment. Equal remainders go to the earlier layer."""
+    total = sum(sizes)
+    if seats <= 0 or total <= 0:
+        return [0] * len(sizes)
+    quotas = []
+    remainders = []
+    for size in sizes:
+        product = seats * size
+        quotas.append(product // total)
+        remainders.append(product % total)
+    left = seats - sum(quotas)
+    order = sorted(range(len(sizes)), key=lambda index: (-remainders[index], index))
+    for index in order[:left]:
+        quotas[index] += 1
+    return quotas
+
+
+def spill_excess_quotas(sizes: list[int], quotas: list[int]) -> list[int]:
+    """Cap each layer at its size and give the spare seats to layers that still have room."""
+    result = list(quotas)
+    for _ in range(len(sizes) + 1):
+        excess = 0
+        for index, size in enumerate(sizes):
+            if result[index] > size:
+                excess += result[index] - size
+                result[index] = size
+        if excess == 0:
+            return result
+        room = [index for index, size in enumerate(sizes) if result[index] < size]
+        if not room:
+            return result
+        extra = largest_remainder_quotas([sizes[index] for index in room], excess)
+        for index, give in zip(room, extra):
+            result[index] += give
+    return result
+
+
+def allocate_layer_quotas(sizes: list[int], seats: int) -> list[int]:
+    available = sum(sizes)
+    raw = largest_remainder_quotas(sizes, min(seats, available))
+    return spill_excess_quotas(sizes, raw)
+
+
+def _select_omni(timed: list[dict], untimed: list[dict], rng: random.Random) -> tuple[list[dict], list[dict]]:
+    if len(timed) + len(untimed) < SAMPLE_EACH:
         raise ValueError("omniquery 知识不足 12 条")
-    chunks, bounds = _quartiles(rows)
+    chunks, bounds = _quartiles(timed)
+    layers = [*chunks, untimed]
+    bounds.append({
+        "quartile": "none",
+        "size": len(untimed),
+        "selected": 0,
+        "start_time": None,
+        "end_time": None,
+    })
+    quotas = allocate_layer_quotas([len(layer) for layer in layers], SAMPLE_EACH)
     selected: list[dict] = []
-    for chunk, bound in zip(chunks, bounds):
-        picked = _shuffled(rng, chunk)[:OMNI_QUOTA]
+    for layer, bound, quota in zip(layers, bounds, quotas):
+        picked = _shuffled(rng, layer)[:quota]
         bound["selected"] = len(picked)
         selected.extend(picked)
     if len(selected) < SAMPLE_EACH:
@@ -284,7 +341,7 @@ def _select_omni(rows: list[dict], rng: random.Random) -> tuple[list[dict], list
 def _quartiles(rows: list[dict]) -> tuple[list[list[dict]], list[dict]]:
     ordered = sorted(rows, key=lambda row: (row["median_time"], row["knowledge_id"]))
     base, rem = divmod(len(ordered), 4)
-    sizes = [base + (1 if index < rem else 0) for index in range(4)]
+    sizes = [base + (1 if index < rem else 0) for index in range(4)] if ordered else [0, 0, 0, 0]
     chunks = []
     bounds = []
     cursor = 0
@@ -294,12 +351,17 @@ def _quartiles(rows: list[dict]) -> tuple[list[list[dict]], list[dict]]:
         for row in chunk:
             row["time_quartile"] = quartile
         chunks.append(chunk)
+        if chunk:
+            start_time = iso_time(chunk[0]["median_time"])
+            end_time = iso_time(chunk[-1]["median_time"])
+        else:
+            start_time = end_time = None
         bounds.append({
             "quartile": quartile,
             "size": size,
             "selected": 0,
-            "start_time": iso_time(chunk[0]["median_time"]),
-            "end_time": iso_time(chunk[-1]["median_time"]),
+            "start_time": start_time,
+            "end_time": end_time,
         })
     return chunks, bounds
 

@@ -4,12 +4,15 @@ import pytest
 
 from mgx.study import store
 from mgx.study.knowledge_sample import (
+    allocate_layer_quotas,
     cited_knowledge_ids,
     iso_time,
+    largest_remainder_quotas,
     median_datetime,
     parse_exif_time,
     representative_faces,
     sample_knowledge,
+    spill_excess_quotas,
 )
 from knowledge_factory import fill_omnis, fill_patterns, hours, write_run
 
@@ -37,6 +40,14 @@ def test_representative_faces_keeps_largest_per_photo_then_top_four():
     picked = representative_faces(units)
     assert [unit["unit_id"] for unit in picked] == [2, 3, 4, 5]
     assert len(representative_faces(units[:3])) == 2
+
+
+def test_layer_quotas_use_largest_remainder_and_spill():
+    assert largest_remainder_quotas([50, 50], 4) == [2, 2]
+    assert largest_remainder_quotas([1, 1, 1, 1, 1], 2) == [1, 1, 0, 0, 0]
+    assert allocate_layer_quotas([487, 487, 487, 486, 561], 12) == [3, 2, 2, 2, 3]
+    assert spill_excess_quotas([2, 10, 10], [5, 1, 1]) == [2, 3, 2]
+    assert spill_excess_quotas([1, 1], [4, 4]) == [1, 1]
 
 
 def test_median_and_exif_parse():
@@ -83,12 +94,16 @@ def test_quartiles_take_three_from_each_rank_band(tmp_path):
     write_run(tmp_path, patterns=fill_patterns({"stable": 4, "contextual": 4, "evolving": 4}), omnis=omnis, photos=photos)
     result = sample_knowledge("rknow1", participant_id="P01", seed=5, data_root=tmp_path)
     omni = [row for row in result["items"] if row["source"] == "omniquery"]
-    assert sorted(row["time_quartile"] for row in omni) == [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]
-    assert "om-none" not in _ids(result)
+    assert "om-none" in _ids(result)
     assert result["omniquery_without_time"] == 1
+    assert result["sampler"] == "v2"
     bounds = result["quartile_bounds"]
-    assert [row["size"] for row in bounds] == [4, 3, 3, 3]
-    assert [row["selected"] for row in bounds] == [3, 3, 3, 3]
+    assert [row["quartile"] for row in bounds] == [1, 2, 3, 4, "none"]
+    assert [row["size"] for row in bounds] == [4, 3, 3, 3, 1]
+    assert [row["selected"] for row in bounds] == [3, 3, 3, 2, 1]
+    assert bounds[4]["start_time"] is None and bounds[4]["end_time"] is None
+    none_item = next(row for row in omni if row["knowledge_id"] == "om-none")
+    assert none_item["time_quartile"] == "none" and none_item["median_time"] is None
     assert bounds[0]["start_time"] == "2024-01-01T00:00:00"
     assert bounds[0]["end_time"] == "2024-01-01T02:00:00"
     assert bounds[3]["start_time"] == "2024-01-01T09:00:00"
@@ -96,6 +111,25 @@ def test_quartiles_take_three_from_each_rank_band(tmp_path):
     missing = {"om-dup", "om-1", "om-2", "om-3"} - set(_ids(result, "omniquery"))
     assert len(missing) == 1
     assert iso_time(datetime(2024, 1, 1)) == "2024-01-01T00:00:00"
+
+
+def test_untimed_layer_gets_a_proportional_share(tmp_path):
+    omnis = fill_omnis(8)
+    omnis.extend(
+        {"id": f"bare-{index}", "summary": f"没有时间的第{index}句", "memory_ids": ["99"]}
+        for index in range(8)
+    )
+    write_run(
+        tmp_path,
+        patterns=fill_patterns({"stable": 4, "contextual": 4, "evolving": 4}),
+        omnis=omnis,
+        photos=hours(8),
+    )
+    result = sample_knowledge("rknow1", participant_id="P01", seed=2, data_root=tmp_path)
+    bounds = result["quartile_bounds"]
+    assert [row["size"] for row in bounds] == [2, 2, 2, 2, 8]
+    assert [row["selected"] for row in bounds] == [2, 2, 1, 1, 6]
+    assert sum(row["time_quartile"] == "none" for row in result["items"]) == 6
 
 
 def test_short_pools_raise(tmp_path):

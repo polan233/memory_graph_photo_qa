@@ -120,5 +120,5 @@ def test_bad_seed_and_duplicate_id(tmp_path):
         knowledge_store.create_session("rknow1", "P01", "", data_root=tmp_path, seed=1, now=when)
     created = knowledge_store.read_events(sid, data_root=tmp_path)[0]
     assert created["phase"] == "knowledge" and created["seed"] == 1
-    assert created["sample"]["sampler"] == "v1"
+    assert created["sample"]["sampler"] == "v2"
     assert len(created["sample"]["items"]) == 24

@@ -1,11 +1,31 @@
 import csv
 import io
+import json
 import zipfile
 from pathlib import Path
 
 from mgx.study import export, knowledge_export, knowledge_store, store
 from knowledge_factory import fill_omnis, fill_patterns, hours, write_run
 from test_knowledge_store import _events
+
+
+def test_csv_keeps_the_none_time_layer():
+    events = json.loads(json.dumps(_events()))
+    events[0]["sample"]["items"].append({
+        "order": 3,
+        "knowledge_id": "n1",
+        "source": "omniquery",
+        "subtype": None,
+        "time_quartile": "none",
+        "median_time": None,
+        "original_text": "没有时间",
+        "display_text": "没有时间",
+    })
+    events.insert(5, {"seq": 50, "ts": "2026-01-01T00:00:04.000+00:00", "type": "rating_changed", "order": 3, "score": 2})
+    row = next(item for item in knowledge_export.rating_rows(events) if item["order"] == 3)
+    assert row["time_quartile"] == "none"
+    table = knowledge_export.ratings_csv([row]).decode("utf-8-sig")
+    assert "none" in table.splitlines()[1]
 
 
 def test_csv_columns_and_dwell_values():
