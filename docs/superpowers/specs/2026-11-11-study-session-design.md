@@ -101,7 +101,7 @@ left = first if k % 2 == 0 else other(first)
 参与者看到的一栏只有：
 
 - `answer`：回答原文，前端按 Markdown 渲染，`[P..]` 为可点芯片，`[K..]` 为灰色不可点芯片
-- `photos`：该栏全部检索照片，按检索顺序，每张有 `photo_id`、`url`、`time`、`location`、`cited`。`time` 与 `location` 两栏都取 `run.db` 的 `exif_time`、`address_full`，不用各方法自己的字符串
+- `photos`：该栏全部检索照片，每张有 `photo_id`、`url`、`time`、`location`、`cited`。`time` 与 `location` 两栏都取 `run.db` 的 `exif_time`、`address_full`，不用各方法自己的字符串。2026-12-03：被回答引用的照片按正文里第一次出现的 `[P<id>]` 排在前面，未引用的保持检索顺序接在后面；引用 id 不在该栏照片里则忽略；回答失败时整栏保持检索顺序。该顺序写入 `answer_shown.display`，`methods` 仍按检索顺序
 - `knowledge_count`：只用来判断 `[K..]` 是否合法
 - `failed`：该栏出错时为 `true`，`answer` 为空，页面显示「回答生成失败」，不显示异常文本。仍要打分
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from mgx.ask.answer import parse_citations
 from mgx.photo_io.db import connect_run_db
 from mgx.study.store import current_turn
 
@@ -33,6 +34,12 @@ def photo_meta(run_db_path: Path, photo_ids: list[int]) -> dict[int, dict | None
     return meta
 
 
+def _order_by_first_citation(photos: list[dict], answer: str) -> list[dict]:
+    mentioned, _ = parse_citations(answer, photos, [])
+    rank = {photo_id: index for index, photo_id in enumerate(mentioned)}
+    return sorted(photos, key=lambda photo: (photo["photo_id"] not in rank, rank.get(photo["photo_id"], 0)))
+
+
 def build_display(panel: dict, meta: dict[int, dict | None], run_id: str) -> dict:
     failed = panel["error"] is not None
     cited = set(panel["cited_photo_ids"])
@@ -49,6 +56,8 @@ def build_display(panel: dict, meta: dict[int, dict | None], run_id: str) -> dic
                 "cited": photo_id in cited,
             }
         )
+    if not failed:
+        photos = _order_by_first_citation(photos, panel["answer"])
     return {
         "answer": "" if failed else panel["answer"],
         "photos": photos,

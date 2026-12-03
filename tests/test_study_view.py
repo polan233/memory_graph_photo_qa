@@ -44,6 +44,54 @@ def test_failed_panel_hides_error():
     assert d["failed"] is True and d["answer"] == "" and "baseline" not in json.dumps(d)
 
 
+def _panel(photo_ids, answer, cited, error=None):
+    return {
+        "answer": answer,
+        "error": error,
+        "photos": [{"photo_id": pid} for pid in photo_ids],
+        "knowledge": [],
+        "cited_photo_ids": list(cited),
+    }
+
+
+def _shown_order(panel):
+    shown = view.build_display(panel, {}, "run1")
+    return [(photo["photo_id"], photo["cited"]) for photo in shown["photos"]]
+
+
+def test_cited_photos_follow_first_mention_in_the_answer():
+    panel = _panel([4, 1, 3, 2], "先 [P1] 再 [P3]", [1, 3])
+    assert _shown_order(panel) == [(1, True), (3, True), (4, False), (2, False)]
+    assert [photo["photo_id"] for photo in panel["photos"]] == [4, 1, 3, 2]
+
+
+def test_repeated_citation_uses_the_first_occurrence():
+    panel = _panel([1, 2, 3], "[P2] 然后 [P1][P2]", [2, 1])
+    assert _shown_order(panel) == [(2, True), (1, True), (3, False)]
+
+
+def test_citation_missing_from_the_panel_is_ignored():
+    panel = _panel([1, 2, 3], "[P9][P2][P1]", [2, 1])
+    assert _shown_order(panel) == [(2, True), (1, True), (3, False)]
+
+
+def test_panel_without_citations_keeps_retrieval_order():
+    panel = _panel([3, 1, 2], "没有相关照片", [])
+    assert _shown_order(panel) == [(3, False), (1, False), (2, False)]
+
+
+def test_failed_panel_keeps_retrieval_order():
+    panel = _panel([1, 2, 3], "[P3][P1]", [3, 1], error="boom")
+    shown = view.build_display(panel, {}, "run1")
+    assert shown["failed"] is True and shown["answer"] == ""
+    assert [(photo["photo_id"], photo["cited"]) for photo in shown["photos"]] == [(1, True), (2, False), (3, True)]
+
+
+def test_uncited_photos_keep_retrieval_order_after_citations():
+    panel = _panel([5, 1, 4, 2, 3], "提到 [P2]，也提到 [P1]", [2, 1])
+    assert _shown_order(panel) == [(2, True), (1, True), (5, False), (4, False), (3, False)]
+
+
 def _events():
     disp = view.build_display(PANEL, META, "run1")
     return [
