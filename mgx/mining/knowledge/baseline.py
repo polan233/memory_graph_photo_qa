@@ -177,7 +177,7 @@ def run_baseline_knowledge_mining(
     """Run baseline sliding-window knowledge mining.
 
     All photos sorted by EXIF time → sliding window (size=10, overlap=2)
-    → LLM extraction per window → cross-window merge (3 windows) → store.
+    → LLM extraction per window → store. Windows are not merged.
     """
     # 1. 获取所有照片并按时间排序
     nodes = graph_conn.execute(

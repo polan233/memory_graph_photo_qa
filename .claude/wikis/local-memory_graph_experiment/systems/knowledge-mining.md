@@ -6,15 +6,15 @@
 
 ## Components
 
-`run_mining`（`mgx/mining/orchestrator.py:34`）顺序：
+`run_mining`（`mgx/mining/orchestrator.py:37`）顺序：
 
 1. `sync_face_units`
 2. `generate_tags`（`mgx/mining/tagging.py`）：每张照片重写 `context_text_units` 里 `unit_type='alias'` 的行，`alias_kind` 只有 `time`、`location`、`event`
 3. `ensure_context_text_embeddings`：补齐 `context_text_embeddings`，否则合并找不到候选
 4. `run_full_consolidation`：人脸聚类、VLM 物体文本聚类、三类标签合并
 5. `segment_report`（`mgx/mining/segments.py`）：Evolving 自动时段的模式、时段数、可对比段数，写进结果的 `segments`
-6. `run_triple_pattern_mining`（`mgx/mining/triple.py:35`）：Stable → Contextual（per-seed 再 synthesis）→ Evolving → PatternConsolidation。行 `knowledge_type='pattern'`，`knowledge_json.source` 区分来源
-7. `run_baseline_knowledge_mining`（`mgx/mining/knowledge/baseline.py`）：窗口大小 10、重叠 2、三窗合并，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404）。行 `knowledge_type='baseline'`
+6. `run_triple_pattern_mining`（`mgx/mining/triple.py:36`）：Stable → Contextual（per-seed 再 synthesis）→ Evolving → PatternConsolidation。行 `knowledge_type='pattern'`，`knowledge_json.source` 区分来源。合并之后对命中工程词的 pattern 做正文改写（见下文）
+7. `run_baseline_knowledge_mining`（`mgx/mining/knowledge/baseline.py`）：窗口大小 10、重叠 2，只保留窗口级知识，不跨窗合并，`merged_knowledge_generated` 恒为 0。文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404）。行 `knowledge_type='baseline'`
 
 Pattern agent 走 claude-agent-sdk，环境变量把 Anthropic 兼容接口指到 DeepSeek，本机需要 `claude`。
 
@@ -47,7 +47,15 @@ Pattern agent 走 claude-agent-sdk，环境变量把 Anthropic 兼容接口指�
 
 ### 图谱滑窗知识
 
-每张照片的文本含时间、地点、`ai_event`、`environment`、`objects`、`all_text`（`ocr:` 行）和三类标签，没有人物别名行和叙述行。
+每张照片的文本含时间、地点、`ai_event`、`environment`、`objects`、`all_text`（`ocr:` 行）和三类标签，没有人物别名行和叙述行。窗口之间不合并。
+
+### pattern 正文
+
+稳定、情境、演变三个 agent 的 `title` 和 `summary` 给参与者看，提示词要求用日常说法，不写字段名、工具名、维度名，也不写「标签」「种子」「seed」「维度」。数字和「人物#N」保留。`evidence` 可以写工具名。
+
+`rewrite_pattern_text`（`mgx/mining/knowledge/plain_text.py`）在三阶段和 PatternConsolidation 之后运行。只处理 `knowledge_type='pattern'`。`title` 或 `summary` 命中内部词表时，用 `TOPIC_TEXT_MODEL` 经 `invoke_json_with_backoff` 改写这两列，只改措辞。改写前的原文写入 `knowledge_json` 的 `original_title`、`original_summary`。改写后仍命中词表，或数字、百分号、「人物#N」对不上，就保留改写前的列值，并记 `plain_rewrite_failed: true`。已有的 `title_embedding_json`、`summary_embedding_json` 和 `knowledge_embeddings` 在正文变化后按新文本重写；原来为空的不新建。滑窗知识和 OmniQuery 知识不进这一步。
+
+只读检查：`python scripts/check_pattern_text.py --run-id <id>`。
 
 ## Data Flow
 
@@ -56,29 +64,31 @@ graph.db
   → 标签写入 context_text_units（cache/tags/）并补 embedding
   → consolidation（改实体表）
   → 四个 pattern agent 追加 akb_knowledge
+  → 命中工程词的 pattern 改写 title、summary
   → 滑窗 baseline 再追加 akb_knowledge
   → data/runs/<run_id>/reports/mining.json
 ```
 
 ## Error Handling
 
-三阶段各自捕获异常并记日志。`run_baseline_knowledge_mining` 抛错时 orchestrator 捕获，返回 `baseline.error`，不抹掉已经写入的 pattern。
+三阶段各自捕获异常并记日志。改写按条回退不合格的正文，不删除 pattern；`knowledge_json` 不是合法 JSON 时整批改写不提交，异常向上抛。`run_baseline_knowledge_mining` 抛错时 orchestrator 捕获，返回 `baseline.error`，不抹掉已经写入的 pattern。
 
 ## File Locations
 
 - `mgx/mining/orchestrator.py`
 - `mgx/mining/tagging.py`、`mgx/mining/labels.py`、`mgx/mining/segments.py`
 - `mgx/mining/triple.py`
-- `mgx/mining/knowledge/baseline.py`
+- `mgx/mining/knowledge/baseline.py`、`mgx/mining/knowledge/plain_text.py`
+- `scripts/check_pattern_text.py`
 - `mgx/mining/agents/` 下 Stable、Contextual、Evolving、PatternConsolidation
 - `mgx/mining/consolidation/`
-- 测试：`tests/test_mining_orchestration_unit.py`、`tests/test_mining_baseline_unit.py`、`tests/test_mining_consolidation.py`、`tests/test_mining_tagging.py`、`tests/test_mining_labels.py`、`tests/test_mining_seeds.py`、`tests/test_mining_segments.py`、`tests/test_stable_tools_tags.py`、`tests/test_evolving_tools_tags.py`
+- 测试：`tests/test_mining_orchestration_unit.py`、`tests/test_mining_baseline_unit.py`、`tests/test_mining_consolidation.py`、`tests/test_mining_tagging.py`、`tests/test_mining_labels.py`、`tests/test_mining_seeds.py`、`tests/test_mining_segments.py`、`tests/test_stable_tools_tags.py`、`tests/test_evolving_tools_tags.py`、`tests/test_pattern_plain_text.py`
 
 ## Configuration
 
 - `DASHSCOPE_API_KEY`：打标签、滑窗知识与部分文本调用
 - `MGX_VLM_MODEL`（默认 `qwen3.8-max`）：打标签的文本调用
-- `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404）：图谱滑窗知识
-- `MGX_CONCURRENCY`（默认 8）：打标签按照片并发，图谱滑窗知识的每窗口调用和每个合并组（3 窗口一组，组间独立）并发。读库（节点、窗口文本）和 `DELETE`/`INSERT` 都在调用线程，按 `photo_id`、窗口顺序写
+- `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404）：图谱滑窗知识，以及 pattern 正文改写
+- `MGX_CONCURRENCY`（默认 8）：打标签按照片并发，图谱滑窗知识的每窗口调用并发。读库（节点、窗口文本）和 `DELETE`/`INSERT` 都在调用线程，按 `photo_id`、窗口顺序写。pattern 正文改写在调用线程里逐条进行
 - `EVOLVING_SEGMENT_WINDOW=5`、`EVOLVING_SEGMENT_RATIO=10`、`EVOLVING_SEGMENT_MIN_HOURS=6`、`EVOLVING_SEGMENT_MAX_HOURS=168`：自动时段
 - `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL`（默认 `deepseek-v4-pro`）
