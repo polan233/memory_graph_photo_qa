@@ -31,6 +31,7 @@ def client(ask_run, monkeypatch):
 def _blind(resp):
     text = resp.get_data(as_text=True)
     assert not any(word in text for word in BANNED), text
+    assert "in_pool" not in text and "matched_domains" not in text, text
     return resp.get_json()
 
 

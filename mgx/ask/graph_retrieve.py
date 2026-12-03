@@ -10,10 +10,10 @@ from typing import Any, Iterable
 
 from mgx.ask.index import GRAPH_KNOWLEDGE_TYPES, graph_unit_vectors, search_knowledge, top_scores
 from mgx.ask.plan import domain_queries
-from mgx.ask.select import select_photos
+from mgx.ask.select import domain_scores, select_photos
 from mgx.graph.schema import NODE_TYPE_MEMORY, connect_graph_db
 from mgx.mining.labels import photo_persons
-from mgx.retrieve.nl import _place_match, _time_struct_hits
+from mgx.retrieve.nl import _place_match, _time_struct_hits, cross_select_pool
 
 DOMAIN_LIMIT = 30
 SEED_COUNT = 5
@@ -181,6 +181,11 @@ def graph_evidence(
         )
         details = _photo_details(conn, [p["photo_id"] for p in photos])
         photos = [{**p, **details.get(p["photo_id"], {})} for p in photos]
+        pool = cross_select_pool(hits, nl_key="main")
+        for photo in photos:
+            pid = photo["photo_id"]
+            photo["matched_domains"] = domain_scores(hits, pid)
+            photo["in_pool"] = pid in pool
         main_vecs = [qvec[t] for t in domain_queries(plan)["main"]]
         knowledge = search_knowledge(
             conn, GRAPH_KNOWLEDGE_TYPES, main_vecs, knowledge_limit, min_score=knowledge_min_score

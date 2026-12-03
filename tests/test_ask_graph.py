@@ -81,6 +81,69 @@ def test_person_edge_pairs_take_max_weight(ask_run):
                     "via": [{"edge": "person_edge", "from_photo_id": 1, "weight": 0.95}]}]
 
 
+def test_expanded_photos_mark_pool_membership_and_domain_scores(ask_run, monkeypatch):
+    from mgx.ask import graph_retrieve
+
+    hits = {
+        "main": {1: 0.9},
+        "location": {1: 1.0, 4: 1.0, 3: 0.5},
+        "event": {4: 0.8, 3: 0.7},
+        "objects": {3: 0.4},
+    }
+    monkeypatch.setattr(graph_retrieve, "graph_domains", lambda conn, plan, qvec: hits)
+    path, plan, qvec = _setup(ask_run, {"main_query": "咖啡"})
+    out = graph_retrieve.graph_evidence(
+        path, plan, qvec, photo_limit=2, expand_limit=4, knowledge_limit=1, knowledge_min_score=0.0
+    )
+    photos = out["photos"]
+    assert [(p["photo_id"], p["expanded"], p["in_pool"]) for p in photos] == [
+        (3, False, True),
+        (1, False, True),
+        (4, True, True),
+        (2, True, False),
+    ]
+    assert all(p["in_pool"] for p in photos if not p["expanded"])
+    by_id = {p["photo_id"]: p for p in photos}
+    assert by_id[3]["matched_domains"] == {"location": 0.5, "event": 0.7, "objects": 0.4}
+    assert by_id[4]["matched_domains"] == {"location": 1.0, "event": 0.8}
+    assert by_id[2]["matched_domains"] == {}
+    assert by_id[1]["matched_domains"]["main"] == 0.9
+    assert by_id[4]["via"][0]["edge"] == "address_edge"
+    assert by_id[2]["via"][0]["edge"] == "ai_event_edge"
+
+
+def test_log_record_keeps_photo_id_and_expanded_only():
+    from mgx.ask.log import log_record
+
+    result = {
+        "query_id": "q",
+        "created_at": "t",
+        "question": "q",
+        "plan": {},
+        "plan_ms": 1,
+        "panels": [{
+            "slot": "left",
+            "method": "graph",
+            "photos": [{
+                "photo_id": 4,
+                "expanded": True,
+                "in_pool": False,
+                "matched_domains": {"location": 1.0},
+                "via": [{"edge": "address_edge", "from_photo_id": 1, "weight": 0.9}],
+            }],
+            "knowledge": [],
+            "answer": "",
+            "cited_photo_ids": [],
+            "cited_knowledge_ids": [],
+            "domain_hits": {"main": 1},
+            "timings": {},
+            "error": None,
+        }],
+    }
+    logged = log_record(result)["panels"]["graph"]["photos"]
+    assert logged == [{"photo_id": 4, "expanded": True}]
+
+
 def test_location_domain_does_not_embed_again(ask_run, ask_embed):
     from mgx.ask.graph_retrieve import graph_domains
 

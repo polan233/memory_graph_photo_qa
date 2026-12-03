@@ -9,8 +9,10 @@ BANNED = ("graph", "baseline", "omniquery", "knowledge_type", "method")
 
 PANEL = {
     "method": "graph", "answer": "去过 [P1][K1]", "error": None,
-    "photos": [{"photo_id": 1, "expanded": False, "time": {"absolute": "X"}, "location": {"full": "Y"}, "text": "t"},
-               {"photo_id": 2, "expanded": True, "via": [{"edge": "address_edge", "from_photo_id": 1}]}],
+    "photos": [{"photo_id": 1, "expanded": False, "in_pool": True, "matched_domains": {"main": 0.9},
+                "time": {"absolute": "X"}, "location": {"full": "Y"}, "text": "t"},
+               {"photo_id": 2, "expanded": True, "in_pool": False, "matched_domains": {"location": 1.0},
+                "via": [{"edge": "address_edge", "from_photo_id": 1}]}],
     "knowledge": [{"id": "k1", "knowledge_type": "pattern", "title": "t", "summary": "s"}],
     "cited_photo_ids": [1], "cited_knowledge_ids": ["k1"],
 }
@@ -23,6 +25,7 @@ def test_build_display_is_blind_and_uses_run_db():
     assert d["photos"][1]["cited"] is False and d["knowledge_count"] == 1 and d["failed"] is False
     text = json.dumps(d, ensure_ascii=False)
     assert not any(word in text for word in BANNED)
+    assert "in_pool" not in text and "matched_domains" not in text
 
 
 def test_failed_panel_hides_error():
@@ -50,7 +53,9 @@ def test_participant_view_maps_to_labels_and_is_blind():
     assert cur["status"] == "answered" and set(cur["panels"]) == {"A", "B"}
     assert cur["draft"]["B"]["upa"] == 5 and cur["draft"]["preference"] == "A"
     assert v["completed"] == 0 and v["skipped"] == 0
-    assert not any(word in json.dumps(v, ensure_ascii=False) for word in BANNED)
+    dumped = json.dumps(v, ensure_ascii=False)
+    assert not any(word in dumped for word in BANNED)
+    assert "in_pool" not in dumped and "matched_domains" not in dumped
 
 
 def test_photo_meta_reads_run_db(tmp_path):

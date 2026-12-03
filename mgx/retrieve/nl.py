@@ -20,17 +20,22 @@ _NL_UNIT_TYPES = ["raw_narration", "this_photo_memory", "related_memory", "objec
 _RETRIEVE_LIMIT = 16
 
 
+def cross_select_pool(domain_hits: dict[str, dict[int, float]], *, nl_key: str) -> set[int]:
+    """Photos hit by `nl_key`, plus photos hit by at least two other domains."""
+    nl_photos = set(domain_hits.get(nl_key, {}).keys())
+    optional_count: dict[int, int] = {}
+    for key, hits in domain_hits.items():
+        if key == nl_key:
+            continue
+        for pid in hits:
+            optional_count[pid] = optional_count.get(pid, 0) + 1
+    return nl_photos | {pid for pid, count in optional_count.items() if count >= 2}
+
+
 def cross_select_photos(
     domain_hits: dict[str, dict[int, float]], *, nl_key: str, limit: int
 ) -> list[int]:
-    nl_photos = set(domain_hits.get(nl_key, {}).keys())
-    optional_keys = [k for k in domain_hits if k != nl_key]
-    optional_count: dict[int, int] = {}
-    for k in optional_keys:
-        for pid in domain_hits[k]:
-            optional_count[pid] = optional_count.get(pid, 0) + 1
-    pool = set(nl_photos)
-    pool |= {pid for pid, c in optional_count.items() if c >= 2}
+    pool = cross_select_pool(domain_hits, nl_key=nl_key)
 
     def _hit_count(pid: int) -> int:
         return sum(1 for k in domain_hits if pid in domain_hits[k])

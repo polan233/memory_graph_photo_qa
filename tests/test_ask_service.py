@@ -45,6 +45,8 @@ def test_ask_returns_two_panels_and_logs(run):
     assert record["query_id"] == out["query_id"]
     assert record["slots"] == {"left": "graph", "right": "baseline"}
     assert record["panels"]["graph"]["photos"] == [{"photo_id": 1, "expanded": False}, {"photo_id": 4, "expanded": True}]
+    assert all(p["in_pool"] for p in left["photos"] if not p["expanded"])
+    assert "in_pool" not in lines[0] and "matched_domains" not in lines[0]
     assert record["panels"]["baseline"]["knowledge_ids"] == ["b_omni"]
     assert record["panels"]["graph"]["cited_photo_ids"] == [1]
 
