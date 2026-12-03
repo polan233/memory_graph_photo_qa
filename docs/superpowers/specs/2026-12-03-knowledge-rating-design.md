@@ -88,11 +88,21 @@ AGENTS 第 5 条只约束问答检索：两种检索互不读对方的库。知�
 
 ### omniquery，12 条
 
-只读 `baseline.db`。`knowledge_type='omniquery'`。`knowledge_json.memory_ids` 是照片 id 字符串，对应 `photo_info.photo_id`。同一张照片只计一次。`exif_time` 能解析才算：`YYYY-MM-DDTHH:MM:SS`、带小数秒、末尾 `Z`，或 EXIF 的 `YYYY:MM:DD HH:MM:SS`。解析不了的当没有时间。一条知识一张有时间的照片都没有，就整条排除，不进入四等分。
+只读 `baseline.db`。`knowledge_type='omniquery'`。`knowledge_json.memory_ids` 是照片 id 字符串，对应 `photo_info.photo_id`。同一张照片只计一次。`exif_time` 能解析才算：`YYYY-MM-DDTHH:MM:SS`、带小数秒、末尾 `Z`，或 EXIF 的 `YYYY:MM:DD HH:MM:SS`。解析不了的当没有时间。
 
-有时间的全部知识按中位时间升序，时间相同再按 `knowledge_id`。偶数张时中位时间是中间两张的中点。然后按条数四等分，不是按时间值等宽。`n` 条分成 4 段，每段 `n // 4` 条，多出来的 `n % 4` 条依次分给第 1 段到第 `n % 4` 段。段内再 shuffle，每段取 3 条。`n >= 12` 时每段至少 3 条，所以正好 12 条，没有跨段补足。`time_quartile` 为 1–4，1 最早。pattern 的 `time_quartile` 为 null。
+一条知识一张有时间的照片都没有，就进入第五层「无时间」，不再整条丢掉。run `5ae021a8` 有 255/1068 张照片没有 EXIF 时间，561 条滑窗知识只涉及这些照片。把它们整层排除，而 pattern 不按有没有时间剔除，两边抽到的生活范围就不一样。无时间层把截图、没有 EXIF 的画面留在样本里。
 
-不足 12 条：不建场，400，「omniquery 知识不足 12 条」。这是研究者接口的文案。
+有时间的全部知识按中位时间升序，时间相同再按 `knowledge_id`。偶数张时中位时间是中间两张的中点。然后按条数四等分，不是按时间值等宽。`n` 条分成 4 段，每段 `n // 4` 条，多出来的 `n % 4` 条依次分给第 1 段到第 `n % 4` 段。段可以是空的（有时间的知识少于 4 条时）。
+
+五层的顺序固定为：第 1 到第 4 时间段，然后无时间。12 个名额按各层条数比例分配，用最大余数法：每层先取 `floor(12 × 该层条数 / 五层总条数)`，剩下的名额按余数从大到小各加 1。余数相同则层序在前的先拿。每层至少 0 条，没有「每段必拿 3 条」。
+
+名额大于该层条数时，多出来的名额按同一套最大余数法分给仍有空位的层（权重仍用这些层原来的条数，不是剩余空位）。分完仍不足 12 条：不建场，400，「omniquery 知识不足 12 条」。这是研究者接口的文案。
+
+`time_quartile`：有时间的为 1–4，1 最早；无时间层为字符串 `none`。pattern 仍为 null。CSV 里无时间层写 `none`，pattern 仍是空单元格。`sample.quartile_bounds` 五层都有，无时间层的 `quartile` 为 `none`，`start_time` 与 `end_time` 为 null，`size` 与 `selected` 照写。`omniquery_without_time` 仍是无时间层的条数。`sample.sampler` 为 `"v2"`。
+
+洗牌顺序在 pattern 之后是：四个时间段、无时间层，每层先按 `knowledge_id` 排序再 shuffle，然后取该层名额。空层不消耗随机数。
+
+v1 日志仍然只含四个时间段，`time_quartile` 是 1–4。fold 和 CSV 导出不看 `sampler`，旧日志照常读。新的回放遇到没有 `none` 的旧场，就只显示当时抽到的句子。
 
 ### 出示顺序
 
@@ -165,7 +175,7 @@ AGENTS 第 5 条只约束问答检索：两种检索互不读对方的库。知�
 | `environment` | 与问答相同的 `environment_snapshot` |
 | `open_qa_session_ids` | 建场时该参与者、该 run 上未结束的问答 session，按 id 排序 |
 | `excluded_knowledge_ids` | 第 3 节的排除名单，排序 |
-| `sample.sampler` | `"v1"` |
+| `sample.sampler` | `"v2"`。v1 日志保持原样，不回写 |
 | `sample.omniquery_without_time` | 因没有可用照片时间而排除的条数（已先去掉空正文和被引用的） |
 | `sample.pattern` | `[{subtype, pool, selected}]`，subtype 为 `stable`、`contextual`、`evolving`、`other`。`pool` 是排除之后的条数，`selected` 是进入 24 条的条数 |
 | `sample.quartile_bounds` | `[{quartile, size, selected, start_time, end_time}]`。`size` 是该段在抽 3 条之前的条数。时间是该段第一条和最后一条的中位时间 |
@@ -179,7 +189,7 @@ AGENTS 第 5 条只约束问答检索：两种检索互不读对方的库。知�
 | `knowledge_id` | 库里的 id |
 | `source` | `pattern` 或 `omniquery` |
 | `subtype` | pattern 的 `source`；不是三类则为原字符串或 null。omniquery 为 null |
-| `time_quartile` | omniquery 为 1–4，pattern 为 null |
+| `time_quartile` | omniquery 有时间为 1–4，无时间为 `"none"`；pattern 为 null |
 | `median_time` | omniquery 的中位时间，ISO；pattern 为 null |
 | `original_text` | `summary` 原文 |
 | `display_text` | 建场时、还没有称呼的显示文本 |
@@ -331,7 +341,7 @@ AGENTS 第 5 条只约束问答检索：两种检索互不读对方的库。知�
 
 `participant_id, session_id, run_id, order, knowledge_id, source, subtype, time_quartile, display_text, original_text, score, rate_ms, rated_at`
 
-`source` 为 `pattern` 或 `omniquery`。`subtype`、`time_quartile`、`rate_ms` 没有则为空单元格。`display_text` 是命名之后的那一版（还没命名则是建场那一版）。
+`source` 为 `pattern` 或 `omniquery`。`subtype`、`rate_ms` 没有则为空单元格。`time_quartile` 没有（pattern，或 v1 里未记）为空；无时间层为 `none`。`display_text` 是命名之后的那一版（还没命名则是建场那一版）。
 
 ## 9. 页面
 
@@ -362,7 +372,7 @@ AGENTS 第 5 条只约束问答检索：两种检索互不读对方的库。知�
 离线，`MGX_SKIP_EMBEDDING=1`，`tmp_path` 里建 `graph.db`、`baseline.db`、问答日志。不调用付费接口。
 
 - pattern 配额与补足、空正文跳过、其他 source 只进补足
-- 时间四等分的段长、边界、每段 3 条；没有时间的排除；偶数张的中位时间；照片 id 去重
+- 时间四等分的段长与边界；五层按条数比例分 12 个名额（最大余数，平局按层序）；无时间层进入样本且 `time_quartile` 为 `none`；名额大于层内条数时把多余名额分给仍有空位的层；偶数张的中位时间；照片 id 去重
 - 排除该参与者、该 run 的 `cited_knowledge_ids`；别的参与者或别的 run 不排除
 - 同一个 seed 两次结果相同；知识不足 12 条时报错
 - 人物解析与替换：顿号简写、范围、括号保留、一个未命名不加甲乙、多个未命名按出现顺序、跨句号仍按整段编号
