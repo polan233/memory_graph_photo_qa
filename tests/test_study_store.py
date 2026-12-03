@@ -16,12 +16,16 @@ def root(ask_run):
 
 def test_create_session_writes_header(root):
     run_id, data_root = root
-    sid = store.create_session(run_id, "P01", "pilot", data_root=data_root, now=datetime(2026, 11, 11, 9, 30, 0))
+    sid = store.create_session(
+        run_id, "P01", "pilot", phase="practice", data_root=data_root, now=datetime(2026, 11, 11, 9, 30, 0)
+    )
     assert sid == "P01-20261111-093000"
     events = store.read_events(sid, data_root=data_root)
     head = events[0]
     assert head["seq"] == 1 and head["type"] == "session_created"
     assert head["run_id"] == run_id and head["participant_id"] == "P01" and head["note"] == "pilot"
+    assert head["phase"] == "practice"
+    assert store.fold(events)["phase"] == "practice"
     assert isinstance(head["seed"], int)
     assert head["rubric"]["upa"]["levels"]["5"]
     env = head["environment"]
@@ -77,13 +81,17 @@ def test_snapshot_records_retrieval_constants_and_baseline_meta(root, monkeypatc
 def test_create_session_rejects_bad_input(root, tmp_path):
     run_id, data_root = root
     with pytest.raises(ValueError):
-        store.create_session(run_id, "bad id!", "", data_root=data_root)
+        store.create_session(run_id, "bad id!", "", phase="free", data_root=data_root)
     with pytest.raises(ValueError):
-        store.create_session("nope", "P02", "", data_root=data_root)
+        store.create_session("nope", "P02", "", phase="free", data_root=data_root)
+    with pytest.raises(ValueError):
+        store.create_session(run_id, "P05", "", phase="warmup", data_root=data_root)
+    with pytest.raises(ValueError):
+        store.create_session(run_id, "P05", "", phase=None, data_root=data_root)
     now = datetime(2026, 11, 11, 9, 0, 0)
-    store.create_session(run_id, "P03", "", data_root=data_root, now=now)
+    store.create_session(run_id, "P03", "", phase="prompt", data_root=data_root, now=now)
     with pytest.raises(FileExistsError):
-        store.create_session(run_id, "P03", "", data_root=data_root, now=now)
+        store.create_session(run_id, "P03", "", phase="prompt", data_root=data_root, now=now)
 
 
 def test_session_path_rejects_traversal(root):
@@ -94,7 +102,7 @@ def test_session_path_rejects_traversal(root):
 
 def test_append_increments_seq_and_is_jsonl(root):
     run_id, data_root = root
-    sid = store.create_session(run_id, "P04", "", data_root=data_root)
+    sid = store.create_session(run_id, "P04", "", phase="free", data_root=data_root)
     store.append_event(sid, "session_started", {}, data_root=data_root)
     e = store.append_event(sid, "question_submitted", {"turn": 1, "question": "咖啡"}, data_root=data_root)
     assert e["seq"] == 3 and e["ts"].endswith("+00:00")
@@ -126,6 +134,7 @@ def test_fold_full_turn_lifecycle():
         _ev(14, "question_submitted", turn=4, question="q4"),
     ]
     state = store.fold(events)
+    assert state["phase"] is None
     assert state["status"] == "started" and state["seed"] == 7 and state["answer_count"] == 2
     t1, t2, t3, t4 = state["turns"]
     assert t1["status"] == "submitted" and t1["draft"]["left"]["upa"] == 4 and t1["draft"]["preference"] == "tie"

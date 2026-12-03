@@ -40,13 +40,20 @@ def test_ratings_csv_has_bom_and_columns():
     assert data.startswith("\ufeff".encode("utf-8"))
     reader = csv.reader(io.StringIO(data.decode("utf-8-sig")))
     assert next(reader) == export.COLUMNS
-    assert export.COLUMNS[:4] == ["session_id", "participant_id", "run_id", "turn"]
-    assert len(list(reader)) == 2
+    assert export.COLUMNS[:5] == ["session_id", "participant_id", "run_id", "phase", "turn"]
+    body = list(reader)
+    assert len(body) == 2 and body[0][3] == ""
+    assert export.rating_rows(EVENTS)[0]["phase"] is None
+    phased = [{**EVENTS[0], "phase": "free"}, *EVENTS[1:]]
+    assert export.rating_rows(phased)[0]["phase"] == "free"
+    phased_csv = export.ratings_csv(export.rating_rows(phased)).decode("utf-8-sig")
+    assert next(csv.reader(io.StringIO(phased_csv)))[3] == "phase"
+    assert next(csv.reader(io.StringIO("\n".join(phased_csv.splitlines()[1:]))))[3] == "free"
 
 
 def test_export_zip_contains_logs_and_merged_csv(ask_run):
     run_id, data_root = ask_run
-    sid = store.create_session(run_id, "P09", "", data_root=data_root)
+    sid = store.create_session(run_id, "P09", "", phase="free", data_root=data_root)
     with zipfile.ZipFile(io.BytesIO(export.export_zip(data_root))) as zf:
         assert set(zf.namelist()) == {f"sessions/{sid}.jsonl", "ratings.csv"}
         assert zf.read(f"sessions/{sid}.jsonl") == store.session_path(sid, data_root).read_bytes()

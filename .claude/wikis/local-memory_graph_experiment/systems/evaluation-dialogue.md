@@ -23,7 +23,7 @@ Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 
 
 ## 参与者实验
 
-研究者为参与者跑完流水线、OmniQuery baseline 和问答索引后，在 `/study/admin` 选 run、填参与者编号建 session，打开参与者页 `/study/s/<session_id>` 交给参与者。
+研究者为参与者跑完流水线、OmniQuery baseline 和问答索引后，在 `/study/admin` 选 run、填参与者编号，并选择阶段（`practice` 练习、`prompt` 情境提示、`free` 自由提问）建 session，打开参与者页 `/study/s/<session_id>` 交给参与者。`phase` 写在 `session_created` 里，折进 state；旧日志没有该字段时为 null。`ratings.csv` 在 `run_id` 之后有 `phase` 列。参与者接口不返回 `phase`。
 
 - 参与者自由提问。每题两份回答标为「回答 A」「回答 B」，方法名隐藏。左右每两题一组相反，组序由 session 的 `seed` 决定（`mgx/study/assign.py`）
 - 每份回答打 UPA（准确度，论文原刻度）和 UPC（完整性，只看该说的有没有说全），再选「A 更好 / 差不多 / B 更好」。可跳过一题并注明原因

@@ -1,4 +1,5 @@
 const STATUS_LABEL = { created: "已创建", started: "进行中", ended: "已结束" };
+const PHASE_LABEL = { practice: "练习", prompt: "情境提示", free: "自由提问" };
 
 function $(id) {
   return document.getElementById(id);
@@ -83,6 +84,7 @@ function renderSessions(rows) {
       row.session_id,
       runShort(row.run_id),
       null,
+      PHASE_LABEL[row.phase] || "—",
       String(row.completed ?? 0),
       String(row.skipped ?? 0),
       formatCreated(row.created_at),
@@ -140,8 +142,14 @@ $("createForm").addEventListener("submit", async (event) => {
   const run_id = $("runSelect").value;
   const participant_id = $("participantId").value.trim();
   const note = $("sessionNote").value;
+  const phase = $("sessionPhase").value;
   if (!run_id) {
     errEl.textContent = "请选择就绪的 run";
+    errEl.hidden = false;
+    return;
+  }
+  if (!phase) {
+    errEl.textContent = "请选择阶段";
     errEl.hidden = false;
     return;
   }
@@ -149,7 +157,7 @@ $("createForm").addEventListener("submit", async (event) => {
     const res = await fetch("/api/study/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ run_id, participant_id, note }),
+      body: JSON.stringify({ run_id, participant_id, note, phase }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -159,6 +167,7 @@ $("createForm").addEventListener("submit", async (event) => {
     }
     $("participantId").value = "";
     $("sessionNote").value = "";
+    $("sessionPhase").value = "";
     await loadSessions();
   } catch (err) {
     errEl.textContent = String(err);

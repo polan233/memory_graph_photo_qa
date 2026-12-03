@@ -23,6 +23,14 @@
         <label>参与者编号
           <input id="participantId" type="text" pattern="[A-Za-z0-9_-]{1,32}" maxlength="32" required placeholder="如 P001">
         </label>
+        <label>阶段
+          <select id="sessionPhase" required>
+            <option value="" selected disabled>请选择</option>
+            <option value="practice">练习</option>
+            <option value="prompt">情境提示</option>
+            <option value="free">自由提问</option>
+          </select>
+        </label>
         <label>备注
           <input id="sessionNote" class="note-input" type="text" placeholder="可选">
         </label>
@@ -40,6 +48,7 @@
               <th>Session ID</th>
               <th>Run</th>
               <th>状态</th>
+              <th>阶段</th>
               <th>已完成</th>
               <th>跳过</th>
               <th>建立时间</th>

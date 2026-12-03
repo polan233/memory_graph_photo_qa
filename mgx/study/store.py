@@ -28,6 +28,7 @@ from mgx.photo_io.manifest import load_manifest, run_dir
 from mgx.study.rubric import RUBRIC
 from mgx.vlm.extractor import ocr_model, vlm_model
 
+PHASES = ("practice", "prompt", "free")
 _PARTICIPANT_ID = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,32}-\d{8}-\d{6}$")
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -135,9 +136,12 @@ def create_session(
     participant_id: str,
     note: str,
     *,
+    phase: str,
     data_root: Path,
     now: datetime | None = None,
 ) -> str:
+    if phase not in PHASES:
+        raise ValueError("phase 必须是 practice、prompt 或 free")
     if _PARTICIPANT_ID.fullmatch(participant_id) is None:
         raise ValueError("participant_id 不合法")
     if not run_ready(run_id, data_root):
@@ -152,6 +156,7 @@ def create_session(
         "session_id": session_id,
         "participant_id": participant_id,
         "note": note,
+        "phase": phase,
         "run_id": run_id,
         "seed": secrets.randbelow(2**31),
         "rubric": RUBRIC,
@@ -241,6 +246,7 @@ def fold(events: list[dict]) -> dict:
         "run_id": None,
         "seed": None,
         "note": None,
+        "phase": None,
         "created_at": None,
         "status": "created",
         "answer_count": 0,
@@ -255,6 +261,7 @@ def fold(events: list[dict]) -> dict:
             state["run_id"] = event["run_id"]
             state["seed"] = event["seed"]
             state["note"] = event["note"]
+            state["phase"] = event.get("phase")
             state["created_at"] = event["ts"]
         elif kind == "session_started":
             state["status"] = "started"

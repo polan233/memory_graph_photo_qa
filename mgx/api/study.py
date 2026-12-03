@@ -114,6 +114,7 @@ def _session_row(state: dict) -> dict:
         "skipped": view["skipped"],
         "created_at": state["created_at"],
         "note": state["note"],
+        "phase": state["phase"],
     }
 
 
@@ -178,11 +179,14 @@ def create():
     run_id = body.get("run_id")
     participant_id = body.get("participant_id")
     note = body.get("note", "")
+    phase = body.get("phase")
     if not isinstance(run_id, str) or not isinstance(participant_id, str):
         raise ValueError("run_id 与 participant_id 必填")
     if not isinstance(note, str):
         raise ValueError("note 必须是字符串")
-    sid = store.create_session(run_id, participant_id, note, data_root=_root())
+    if phase not in store.PHASES:
+        raise ValueError("phase 必须是 practice、prompt 或 free")
+    sid = store.create_session(run_id, participant_id, note, phase=phase, data_root=_root())
     return jsonify({"session_id": sid}), 201
 
 

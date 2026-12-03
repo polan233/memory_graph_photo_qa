@@ -35,8 +35,11 @@ def _blind(resp):
     return resp.get_json()
 
 
-def _new(c, run_id, pid="P01"):
-    resp = c.post("/api/study/sessions", json={"run_id": run_id, "participant_id": pid, "note": ""})
+def _new(c, run_id, pid="P01", phase="free"):
+    resp = c.post(
+        "/api/study/sessions",
+        json={"run_id": run_id, "participant_id": pid, "note": "", "phase": phase},
+    )
     assert resp.status_code == 201
     return resp.get_json()["session_id"]
 
@@ -47,8 +50,9 @@ def test_full_participant_flow_is_blind(client):
     base = f"/api/study/sessions/{sid}"
     assert c.post(f"{base}/questions", json={"question": "咖啡"}).status_code == 409
     _blind(c.get("/api/study/rubric"))
-    _blind(c.post(f"{base}/start"))
+    started = _blind(c.post(f"{base}/start"))
     v = _blind(c.post(f"{base}/questions", json={"question": "我在上海喝过咖啡吗"}))
+    assert '"phase"' not in json.dumps(started) and '"phase"' not in json.dumps(v)
     cur = v["current"]
     assert cur["turn"] == 1 and cur["status"] == "answered"
     photo = cur["panels"]["A"]["photos"][0]
@@ -70,6 +74,7 @@ def test_full_participant_flow_is_blind(client):
     assert c.post(f"{base}/questions", json={"question": "x"}).status_code == 409
 
     events = store.read_events(sid, data_root=root)
+    assert events[0]["phase"] == "free"
     shown = [e for e in events if e["type"] == "answer_shown"]
     assert [e["answer_index"] for e in shown] == [0, 1]
     assert shown[0]["slots"]["left"] != shown[1]["slots"]["left"]
@@ -107,12 +112,16 @@ def test_restart_recovery_marks_stale_asking(client, monkeypatch):
 def test_admin_endpoints(client):
     c, run_id, root = client
     assert any(r["run_id"] == run_id and r["ready"] for r in c.get("/api/study/runs").get_json()["runs"])
-    assert c.post("/api/study/sessions", json={"run_id": "nope", "participant_id": "P1", "note": ""}).status_code == 400
-    assert c.post("/api/study/sessions", json={"run_id": run_id, "participant_id": "a b", "note": ""}).status_code == 400
-    sid = _new(c, run_id, "P04")
+    assert c.post("/api/study/sessions", json={"run_id": "nope", "participant_id": "P1", "note": "", "phase": "free"}).status_code == 400
+    assert c.post("/api/study/sessions", json={"run_id": run_id, "participant_id": "a b", "note": "", "phase": "free"}).status_code == 400
+    assert c.post("/api/study/sessions", json={"run_id": run_id, "participant_id": "P1", "note": ""}).status_code == 400
+    assert c.post("/api/study/sessions", json={"run_id": run_id, "participant_id": "P1", "note": "", "phase": "warmup"}).status_code == 400
+    sid = _new(c, run_id, "P04", phase="prompt")
     assert c.get("/api/study/sessions/nobody-20260101-000000/view").status_code == 404
     listed = c.get("/api/study/sessions").get_json()["sessions"]
-    assert listed[0]["session_id"] == sid and listed[0]["status"] == "created"
+    assert listed[0]["session_id"] == sid and listed[0]["status"] == "created" and listed[0]["phase"] == "prompt"
+    page = c.get("/study/admin").get_data(as_text=True)
+    assert 'id="sessionPhase"' in page and "practice" in page and "prompt" in page and "free" in page
     assert c.post(f"/api/study/sessions/{sid}/end").status_code == 200
     assert c.post(f"/api/study/sessions/{sid}/end").status_code == 409
     events = c.get(f"/api/study/sessions/{sid}/events").get_json()["events"]
