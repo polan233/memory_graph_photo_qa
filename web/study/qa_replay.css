@@ -1,0 +1,105 @@
+.qa-shell {
+  display: grid;
+  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.qa-nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 100vh;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.92);
+  padding: 0.75rem 0 2rem;
+}
+
+.qa-nav h2 {
+  margin: 0.85rem 0.9rem 0.25rem;
+  font-size: 0.95rem;
+}
+
+.qa-nav .session-when { margin: 0.15rem 0.9rem 0.2rem; }
+
+.qa-nav button.item {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--ink);
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.65rem 0.9rem;
+}
+
+.qa-nav button.item[aria-current="true"] {
+  background: var(--card);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.qa-nav .item-title { display: block; font-weight: 600; }
+
+.qa-nav .q {
+  display: block;
+  max-width: 100%;
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qa-main {
+  min-width: 0;
+  padding: 1rem 1.25rem 3rem;
+}
+
+.qa-replay .question {
+  font-size: 1.25rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.qa-replay .ask-panel h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.qa-replay .name-tag { font-weight: 400; }
+
+.qa-replay .extra-block,
+.qa-replay .plan-block {
+  margin-top: 0.75rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.55rem 0.75rem;
+}
+
+.qa-replay .extra-block summary,
+.qa-replay .plan-block summary { cursor: pointer; }
+
+.qa-replay .extra-block li { margin: 0.45rem 0; }
+
+.qa-replay .plan-block pre {
+  margin: 0.45rem 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 899px) {
+  .qa-shell { grid-template-columns: 1fr; }
+
+  .qa-nav {
+    position: static;
+    max-height: none;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+}

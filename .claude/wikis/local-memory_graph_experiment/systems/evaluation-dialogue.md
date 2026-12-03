@@ -32,6 +32,8 @@ Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 
 - 导出：每个 session 的 `log.jsonl`、`ratings.csv`，或 `/api/study/export.zip`。`rule_outcome` 按 OmniQuery 论文：两边 UPA 都 ≤2 为 `both_bad`，否则比 UPA，再比 UPC
 - 回放 `/study/replay/<session_id>` 逐事件单步查看；也可拖入导出的 jsonl
 
+问答回放可以另导出成一个离线 HTML，供访谈时打开，不依赖本机服务。命令是 `python scripts/export_study_replay.py --participant <participant_id> --mode participant|researcher`，默认写到 `data/study_exports/<participant_id>-qa-<mode>.html`（该目录不进 git）。同一参与者的情境提示和自由提问按阶段列在左侧；练习 session 默认不导出，加上 `--include-practice` 才包含。文件内嵌缩略图（长边 256）和大图（长边 1024），以及 marked、DOMPurify 和页面样式。照片文件与媒体路由一样：`jpeg_path` 非空就用它，否则用 `path`。参与者版只重现当时看到的两栏、打分和跳过原因。研究者版在每栏旁标出方法，并标出联想照片的 `via` 和 `in_pool`、知识条目和拆解。规格见 `docs/superpowers/specs/2026-12-03-qa-replay-html-design.md`。
+
 ## 还要做的
 
 1. 用同一批问题和照片比较检索性能。指标在开做前写进 spec，不要先造界面再补定义。

@@ -1,6 +1,7 @@
 .env
 data/runs/*/
 data/study_sessions/
+data/study_exports/
 data/cache/
 __pycache__/
 .pytest_cache/
