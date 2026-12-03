@@ -177,8 +177,7 @@ def practice_session_count(states: list[dict]) -> int:
     return sum(1 for state in states if state["phase"] == "practice")
 
 
-def collect_photo_items(data: dict) -> list[tuple[str, int]]:
-    items: list[tuple[str, int]] = []
+def _photo_rows(data: dict):
     for group in data["groups"]:
         for session in group["sessions"]:
             run_id = session["run_id"]
@@ -187,8 +186,20 @@ def collect_photo_items(data: dict) -> list[tuple[str, int]]:
                 for slot in ("A", "B"):
                     panel = panels.get(slot) or {}
                     for photo in panel.get("photos") or []:
-                        items.append((run_id, int(photo["photo_id"])))
-    return items
+                        yield run_id, photo
+
+
+def collect_photo_items(data: dict) -> list[tuple[str, int]]:
+    return [(run_id, int(photo["photo_id"])) for run_id, photo in _photo_rows(data)]
+
+
+def cited_photo_keys(data: dict) -> set[tuple[str, int]]:
+    """Photos cited in at least one panel. These are the only ones that get a large JPEG."""
+    return {
+        (str(run_id), int(photo["photo_id"]))
+        for run_id, photo in _photo_rows(data)
+        if photo.get("cited")
+    }
 
 
 def _read_web(name: str) -> str:
@@ -210,7 +221,11 @@ def render_replay_html(
         include_practice=include_practice,
         states=states,
     )
-    photos = embed_photos(collect_photo_items(data), data_root=data_root)
+    photos = embed_photos(
+        collect_photo_items(data),
+        data_root=data_root,
+        large_keys=cited_photo_keys(data),
+    )
     title = f"问答回放 · {participant_id}"
     extra = ""
     if mode == "researcher":

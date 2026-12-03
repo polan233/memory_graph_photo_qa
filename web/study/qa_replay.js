@@ -59,10 +59,12 @@
     lightbox.innerHTML = "";
     const fig = el("figure", "");
     const large = blob(runId, photo.photo_id, "large");
-    if (large) {
+    const src = large || blob(runId, photo.photo_id, "thumb");
+    if (src) {
       const img = document.createElement("img");
-      img.src = large;
+      img.src = src;
       img.alt = ref;
+      if (!large) img.className = "enlarged";
       fig.append(img);
     } else {
       fig.append(el("p", "meta", "没有原图"));

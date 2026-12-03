@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import base64
 import re
 from pathlib import Path
 
 from mgx.media.face_crop import face_jpeg_bytes
 from mgx.study import knowledge_store
-from mgx.study.offline_html import build_offline_html
+from mgx.study.offline_html import build_offline_html, encode_jpeg_bytes
+
+_FACE_EDGE = 200
+_FACE_QUALITY = 60
 
 _WEB = Path(__file__).resolve().parents[2] / "web" / "study"
 _WHEN = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$")
@@ -98,7 +100,7 @@ def embed_faces(states: list[dict], *, data_root: Path) -> dict[str, dict[str, s
                 blob = face_jpeg_bytes(run_id, int(face["unit_id"]), data_root)
                 if blob is None:
                     continue
-                uri = "data:image/jpeg;base64," + base64.b64encode(blob).decode("ascii")
+                uri = encode_jpeg_bytes(blob, _FACE_EDGE, _FACE_QUALITY)
                 photos[key] = {"thumb": uri, "large": uri}
     return photos
 

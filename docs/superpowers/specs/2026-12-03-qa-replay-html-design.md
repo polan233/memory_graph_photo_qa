@@ -24,13 +24,17 @@
 
 `photo_path(run_id, photo_id, *, data_root)`：只读打开 `data/runs/<run_id>/run.db`（`file:...?mode=ro`，不调用 `connect_run_db`，避免导出时给库补列）。没有库、没有这一行，返回 `None`。否则取 `jpeg_path or path`：`jpeg_path` 非空就用它，不再试 `path`；文件不存在返回 `None`。
 
-`embed_photos(items, *, data_root, thumb_edge=256, large_edge=1024, quality=80)`：`items` 是 `(run_id, photo_id)`。同一对只处理一次。`photo_path` 为 `None` 的不出现在结果里。其余用 Pillow 打开，`ImageOps.exif_transpose` 后转 RGB，`thumbnail((edge, edge), LANCZOS)`，长边不超过目标，不放大小图。两张图都存成 JPEG，质量 80。返回：
+`embed_photos(items, *, data_root, thumb_edge=200, large_edge=720, quality=60, thumb_quality=55, large_keys=None)`：`items` 是 `(run_id, photo_id)`。同一对只处理一次。`photo_path` 为 `None` 的不出现在结果里。其余用 Pillow 打开，`ImageOps.exif_transpose` 后转 RGB，`thumbnail((edge, edge), LANCZOS)`，长边不超过目标，不放大小图。缩略图 JPEG 质量 55，大图质量 60。`quality` 只作用于大图。
+
+`large_keys` 是需要大图的 `(run_id, photo_id)`。为 `None` 时每张都生成大图。传入集合时，不在集合里的照片只有 `thumb`，结果里不放 `large`。问答导出把至少在一栏 `cited` 为真的照片放进这个集合：同一张在任一栏被引用过就有大图，未被引用的只有缩略图。
+
+返回：
 
 ```python
 {"<run_id>:<photo_id>": {"thumb": "data:image/jpeg;base64,...", "large": "data:image/jpeg;base64,..."}}
 ```
 
-一个参与者可以有多个 run，照片 id 会重复，所以键带 `run_id`。知识回放若要嵌裁剪后人脸，可以自己准备同样形状的字典，不必走 `embed_photos`。
+没有大图时字典里没有 `large`。一个参与者可以有多个 run，照片 id 会重复，所以键带 `run_id`。知识回放若要嵌裁剪后人脸，可以自己准备同样形状的字典，不必走 `embed_photos`。
 
 ## 2. 离线 HTML 外壳
 
@@ -151,7 +155,7 @@ def build_offline_html(
 - 回答走页面里的 `renderAnswer`（marked + DOMPurify + `[P..]`/`[K..]` 芯片）。整栏 `failed` 时显示「回答生成失败」，不渲染回答正文。
 - `[K..]` 保持灰色、不可点。`[P..]` 点开大图；若该照片当前不在网格里，先展开全部检索照片再高亮对应缩略图。
 - 默认网格只含 `cited` 照片。存在未引用照片时显示按钮「查看全部检索照片」，展开后变为「只看引用的照片」。按钮上不写张数。
-- 缩略图用 `thumb`，点开灯箱用 `large`。灯箱显示 `P<id>`、时间、地点，点击空白或 Esc 关闭。没有嵌图时不设置图片地址，图注仍在，并写「没有原图」。
+- 缩略图用 `thumb`。点开灯箱优先用 `large`；没有大图时用 `thumb` 放大显示，不设置空地址。两张都没有时不设置图片地址，图注仍在，并写「没有原图」。灯箱显示 `P<id>`、时间、地点，点击空白或 Esc 关闭。
 - 下方是当时的打分：准确度（UPA）、完整性（UPC）、偏好（A 更好 / 差不多 / B 更好）、非空备注。跳过的题显示原因（问题打错了 / 与照片无关 / 系统出错 / 其他；不认识的代码原样显示）和非空补充说明。未提交则写「尚未提交评分」。
 
 上下方向键在题目列表里移动，到头停止。焦点在输入框、文本框或下拉框时不拦截。换题时关闭灯箱。
@@ -193,13 +197,13 @@ def build_offline_html(
 
 `.gitignore` 增加 `data/study_exports/`。
 
-照片 id 从导出数据里每题的 `panels` 收集，配上该 session 的 `run_id`，交给 `embed_photos`。
+照片 id 从导出数据里每题的 `panels` 收集，配上该 session 的 `run_id`，交给 `embed_photos`。至少一栏 `cited` 的照片才生成大图。
 
 ## 7. 测试
 
 离线，`MGX_SKIP_EMBEDDING=1`。session 日志和 JPEG 都写在 `tmp_path`，不调用模型，不读 `data/study_sessions/`。
 
-- 大图长边收到 1024、缩略图收到 256，更小的图不放大；`jpeg_path` 有值就用它，文件缺失则结果里没有这张。
+- 大图长边收到 720、缩略图收到 200，更小的图不放大；缩略图质量 55、大图质量 60。`jpeg_path` 有值就用它，文件缺失则结果里没有这张。未被引用的照片只有缩略图。
 - 参与者版含情境提示与自由提问、A/B 打分和跳过原因，不含练习题，也不含方法字段。
 - 参与者版按第 5 节的范围做单盲断言；整份 HTML 不含 `/media/`。
 - 研究者版含方法名、`expanded`、`in_pool`（含 null）、`via`、`matched_domains`、知识三条字段和 `plan`；夹具里的 prompt 原文不出现。

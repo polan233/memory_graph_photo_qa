@@ -269,10 +269,51 @@ def test_embed_photos_scales_and_prefers_jpeg_path(tmp_path):
             return img.size
 
     thumb, large = size("runx:1", "thumb"), size("runx:1", "large")
-    assert thumb[0] == 256 and thumb[1] < 256
-    assert large[0] == 1024 and large[1] < 1024
+    assert thumb[0] == 200 and thumb[1] < 200
+    assert large[0] == 720 and large[1] < 720
     assert size("runx:3", "thumb") == (40, 30)
     assert size("runx:3", "large") == (40, 30)
+
+    cited_only = embed_photos(
+        [("runx", 1), ("runx", 3)],
+        data_root=tmp_path,
+        large_keys={("runx", 1)},
+    )
+    assert "large" in cited_only["runx:1"]
+    assert set(cited_only["runx:3"]) == {"thumb"}
+    thumb_only = base64.b64decode(cited_only["runx:3"]["thumb"].split(",", 1)[1])
+    with Image.open(io.BytesIO(thumb_only)) as img:
+        assert img.size == (40, 30)
+
+
+def test_replay_omits_large_for_uncited_photos(tmp_path):
+    _seed(tmp_path)
+    base = run_dir("run1", data_root=tmp_path)
+    base.mkdir(parents=True, exist_ok=True)
+    conn = connect_run_db(base / "run.db")
+    for photo_id in (1, 2, 3):
+        path = base / f"{photo_id}.jpg"
+        _jpeg(path, (1600, 1200))
+        upsert_photo(
+            conn, photo_id=photo_id, path=str(path), jpeg_path=str(path),
+            exif_time=None, address_full=None, address_nearest_poi=None, embedding_json=None,
+        )
+    conn.commit()
+    conn.close()
+    page = render_replay_html("P01", mode="participant", data_root=tmp_path)
+    photos = json.loads(_script(page, "replay-photos"))
+    assert "large" in photos["run1:1"] and "large" in photos["run1:2"]
+    assert set(photos["run1:3"]) == {"thumb"}
+    raw = base64.b64decode(photos["run1:3"]["thumb"].split(",", 1)[1])
+    with Image.open(io.BytesIO(raw)) as img:
+        assert max(img.size) == 200
+    script = _script(page, "replay-page")
+    assert 'const src = large || blob(runId, photo.photo_id, "thumb")' in script
+    assert "img.className = \"enlarged\"" in script
+    data_text = _script(page, "replay-data")
+    markdown = _script(page, "mgx-markdown")
+    shell = _shell(page)
+    assert not any(word in data_text + script + markdown + shell for word in BANNED)
 
 
 def test_participant_data_excludes_practice_and_methods(tmp_path):

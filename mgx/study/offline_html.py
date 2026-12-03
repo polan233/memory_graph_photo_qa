@@ -14,9 +14,10 @@ from PIL import Image, ImageOps
 
 from mgx.photo_io.manifest import run_dir
 
-THUMB_EDGE = 256
-LARGE_EDGE = 1024
-JPEG_QUALITY = 80
+THUMB_EDGE = 200
+LARGE_EDGE = 720
+JPEG_QUALITY = 60
+THUMB_QUALITY = 55
 
 _ROOT = Path(__file__).resolve().parents[2]
 _STYLE = _ROOT / "web" / "style.css"
@@ -45,15 +46,24 @@ def photo_path(run_id: str, photo_id: int, *, data_root: Path) -> Path | None:
     return chosen
 
 
+def encode_jpeg_data_uri(image: Image.Image, long_edge: int, quality: int) -> str:
+    rgb = image.convert("RGB")
+    rgb.thumbnail((long_edge, long_edge), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    rgb.save(buf, format="JPEG", quality=quality, optimize=True)
+    payload = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{payload}"
+
+
+def encode_jpeg_bytes(blob: bytes, long_edge: int, quality: int) -> str:
+    with Image.open(io.BytesIO(blob)) as img:
+        return encode_jpeg_data_uri(img, long_edge, quality)
+
+
 def _jpeg_data_uri(path: Path, long_edge: int, quality: int) -> str:
     with Image.open(path) as img:
         img = ImageOps.exif_transpose(img)
-        rgb = img.convert("RGB")
-        rgb.thumbnail((long_edge, long_edge), Image.Resampling.LANCZOS)
-        buf = io.BytesIO()
-        rgb.save(buf, format="JPEG", quality=quality)
-    payload = base64.b64encode(buf.getvalue()).decode("ascii")
-    return f"data:image/jpeg;base64,{payload}"
+        return encode_jpeg_data_uri(img, long_edge, quality)
 
 
 def embed_photos(
@@ -63,8 +73,15 @@ def embed_photos(
     thumb_edge: int = THUMB_EDGE,
     large_edge: int = LARGE_EDGE,
     quality: int = JPEG_QUALITY,
+    thumb_quality: int = THUMB_QUALITY,
+    large_keys: Iterable[tuple[str, int]] | None = None,
 ) -> dict[str, dict[str, str]]:
-    """`(run_id, photo_id)` → ``{"<run_id>:<photo_id>": {"thumb", "large"}}``. Missing files are omitted."""
+    """`(run_id, photo_id)` → ``{"thumb"}`` plus ``large`` when requested.
+
+    ``large_keys`` is the set of photos that get a large JPEG. ``None`` means every photo.
+    Photos outside that set only have ``thumb``. Missing files are omitted.
+    """
+    wanted = None if large_keys is None else {(str(run_id), int(photo_id)) for run_id, photo_id in large_keys}
     out: dict[str, dict[str, str]] = {}
     seen: set[tuple[str, int]] = set()
     for run_id, photo_id in items:
@@ -75,10 +92,10 @@ def embed_photos(
         path = photo_path(key[0], key[1], data_root=data_root)
         if path is None:
             continue
-        out[f"{key[0]}:{key[1]}"] = {
-            "thumb": _jpeg_data_uri(path, thumb_edge, quality),
-            "large": _jpeg_data_uri(path, large_edge, quality),
-        }
+        entry = {"thumb": _jpeg_data_uri(path, thumb_edge, thumb_quality)}
+        if wanted is None or key in wanted:
+            entry["large"] = _jpeg_data_uri(path, large_edge, quality)
+        out[f"{key[0]}:{key[1]}"] = entry
     return out
 
 

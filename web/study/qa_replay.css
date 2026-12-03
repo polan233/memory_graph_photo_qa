@@ -58,6 +58,13 @@
   padding: 1rem 1.25rem 3rem;
 }
 
+.qa-replay .lightbox img.enlarged {
+  width: min(92vw, 720px);
+  height: auto;
+  max-height: 78vh;
+  object-fit: contain;
+}
+
 .qa-replay .question {
   font-size: 1.25rem;
   line-height: 1.45;

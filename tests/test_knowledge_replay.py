@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 import re
 import subprocess
@@ -6,11 +8,16 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from knowledge_factory import hours, write_run
+from mgx.graph.schema import connect_graph_db
+from mgx.photo_io.db import connect_run_db, upsert_photo
+from mgx.photo_io.manifest import run_dir
 from mgx.study import knowledge_store
 from mgx.study.knowledge_replay import (
     build_replay_data,
+    embed_faces,
     load_states,
     render_replay_html,
     write_replay,
@@ -101,6 +108,40 @@ def test_modes_order_and_participant_file_is_blind(tmp_path):
     meal = next(item for item in researcher["sessions"][0]["items"] if "吃饭" in item["original_text"])
     assert meal["kind_label"] == "频率" and meal["knowledge_id"]
     assert "canonical_label" in researcher["sessions"][0]["persons"][0]
+
+
+def test_face_embed_limits_long_edge(tmp_path):
+    run_id = "rface1"
+    base = run_dir(run_id, data_root=tmp_path)
+    base.mkdir(parents=True)
+    image = base / "big.jpg"
+    Image.new("RGB", (2400, 1800), (220, 30, 40)).save(image, format="JPEG", quality=90)
+    graph = connect_graph_db(base / "graph.db")
+    graph.execute("INSERT INTO nodes (id, photo_id, type, payload_json) VALUES (1, 1, 'memory', '{}')")
+    graph.execute(
+        "INSERT INTO context_visual_units (id, node_id, photo_id, unit_type, source_id, bbox_json, created_at)"
+        " VALUES (7, 1, 1, 'face', 'a', ?, 'now')",
+        (json.dumps([100, 100, 2000, 1600]),),
+    )
+    graph.commit()
+    graph.close()
+    run = connect_run_db(base / "run.db")
+    upsert_photo(
+        run, photo_id=1, path=str(image), jpeg_path=str(image),
+        exif_time=None, address_full=None, address_nearest_poi=None, embedding_json=None,
+    )
+    run.commit()
+    run.close()
+    photos = embed_faces(
+        [{"run_id": run_id, "persons": [{"faces": [{"unit_id": 7}]}]}],
+        data_root=tmp_path,
+    )
+    blob = photos[f"{run_id}:7"]
+    assert blob["thumb"] == blob["large"]
+    assert blob["thumb"].startswith("data:image/jpeg;base64,")
+    raw = base64.b64decode(blob["thumb"].split(",", 1)[1])
+    with Image.open(io.BytesIO(raw)) as img:
+        assert max(img.size) == 200
 
 
 def test_write_replay_and_cli(tmp_path):
