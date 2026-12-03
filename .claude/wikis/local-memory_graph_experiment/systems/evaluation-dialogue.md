@@ -27,7 +27,7 @@ Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 
 
 - 参与者自由提问。每题两份回答标为「回答 A」「回答 B」，方法名隐藏。左右每两题一组相反，组序由 session 的 `seed` 决定（`mgx/study/assign.py`）
 - 每份回答打 UPA（准确度，论文原刻度）和 UPC（完整性，只看该说的有没有说全），再选「A 更好 / 差不多 / B 更好」。可跳过一题并注明原因
-- 参与者接口不返回方法名，两栏照片的时间地点都取 `run.db`
+- 参与者接口不返回方法名，两栏照片的时间地点都取 `run.db`。展开按钮写「查看全部检索照片」，不显示每栏张数
 - 日志 `data/study_sessions/<session_id>.jsonl` 只追加，状态、导出、回放都从它算出。`answer_shown` 记下两种方法的完整回答、prompt、模型原始输出、全部照片和知识，以及参与者实际看到的两栏
 - 导出：每个 session 的 `log.jsonl`、`ratings.csv`，或 `/api/study/export.zip`。`rule_outcome` 按 OmniQuery 论文：两边 UPA 都 ≤2 为 `both_bad`，否则比 UPA，再比 UPC
 - 回放 `/study/replay/<session_id>` 逐事件单步查看；也可拖入导出的 jsonl

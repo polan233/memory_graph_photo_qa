@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +18,16 @@ PANEL = {
     "cited_photo_ids": [1], "cited_knowledge_ids": ["k1"],
 }
 META = {1: {"time": "2024:05:01 10:00:00", "location": "RUNDB上海"}, 2: {"time": None, "location": None}}
+
+
+def test_participant_page_hides_retrieved_photo_counts():
+    root = Path(__file__).resolve().parents[1] / "web" / "study"
+    js = (root / "participant.js").read_text(encoding="utf-8")
+    html = (root / "participant.html").read_text(encoding="utf-8")
+    assert "查看全部检索照片" in js
+    assert "查看全部检索照片（" not in js
+    assert "photos.length" not in js
+    assert "张" not in html
 
 
 def test_build_display_is_blind_and_uses_run_db():

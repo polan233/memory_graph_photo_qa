@@ -349,7 +349,7 @@
     const toggle = article.querySelector("[data-toggle]");
     const more = panel.photos.some((p) => !p.cited);
     toggle.hidden = !more;
-    toggle.textContent = expanded[slot] ? "只看引用的照片" : `查看全部检索照片（${panel.photos.length}）`;
+    toggle.textContent = expanded[slot] ? "只看引用的照片" : "查看全部检索照片";
     toggle.setAttribute("aria-expanded", expanded[slot] ? "true" : "false");
   }
 
