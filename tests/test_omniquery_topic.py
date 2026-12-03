@@ -63,29 +63,43 @@ def test_window_results_keep_window_order_when_calls_finish_out_of_order(monkeyp
     assert [(k["knowledge"], k["_window_index"]) for k in out["knowledge"]] == [("k1", 1), ("k3", 2), ("k5", 3)]
 
 
-def test_merge_replaces_group_only_when_can_merge_and_fewer_items():
+def test_extract_topics_keeps_window_items_without_merge():
+    prompts = []
+
     def invoke(prompt):
-        if "merged_contexts" in prompt:
-            return {"json": {"can_merge": True, "merged_contexts": [{"event_name": "合并", "memory_ids": ["1"]}]}}
-        if "merged_knowledge" in prompt:
-            return {"json": {"can_merge": False, "merged_knowledge": []}}
+        prompts.append(prompt)
         if "<composite_contexts>" in prompt:
             return {"json": {"knowledge": [{"knowledge": "k", "memory_ids": ["1"]}]}}
         return {"json": {"composite_contexts": [{"event_name": "e", "memory_ids": ["1"]}]}}
 
     config = TopicExtractorConfig(window_size=7, step=2, enable_merge=True, merge_size=4, merge_step=2, merge_max_iterations=100)
     out = extract_topics(_memories(), invoke=invoke, config=config)
-    assert [c["event_name"] for c in out["composite_contexts"]] == ["合并"]
-    assert all(c["_stage"] == "merged" and "_window_index" not in c for c in out["composite_contexts"])
+    assert [c["event_name"] for c in out["composite_contexts"]] == ["e"]
+    assert all(c["_stage"] == "window" for c in out["composite_contexts"])
     assert len(out["knowledge"]) == 4
     assert all(item["_stage"] == "window" for item in out["knowledge"])
+    assert not any("merged_contexts" in prompt or "merged_knowledge" in prompt for prompt in prompts)
+
+
+def test_merge_call_failure_keeps_window_items():
+    def invoke(prompt):
+        if "merged_contexts" in prompt or "merged_knowledge" in prompt:
+            raise RuntimeError("Connection error")
+        if "<composite_contexts>" in prompt:
+            return {"json": {"knowledge": [{"knowledge": "k", "memory_ids": ["1"]}]}}
+        return {"json": {"composite_contexts": [{"event_name": "e", "memory_ids": ["1"]}]}}
+
+    config = TopicExtractorConfig(window_size=7, step=7, enable_merge=True, merge_size=4, merge_step=2, merge_max_iterations=2)
+    out = extract_topics(_memories(7), invoke=invoke, config=config)
+    assert [c["event_name"] for c in out["composite_contexts"]] == ["e"]
+    assert out["knowledge"][0]["knowledge"] == "k"
 
 
 def test_config_defaults_and_env_override(monkeypatch):
     monkeypatch.delenv("TOPIC_WINDOW_SIZE", raising=False)
     cfg = TopicExtractorConfig()
     assert (cfg.window_size, cfg.step, cfg.enable_merge, cfg.merge_size, cfg.merge_step, cfg.merge_max_iterations) == (
-        7, 2, True, 4, 2, 100,
+        7, 2, False, 4, 2, 100,
     )
     monkeypatch.setenv("TOPIC_WINDOW_SIZE", "5")
     monkeypatch.setenv("ENABLE_MERGE", "false")

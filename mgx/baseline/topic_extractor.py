@@ -24,7 +24,7 @@ def _env_int(name: str, default: int) -> int:
 class TopicExtractorConfig:
     window_size: int = field(default_factory=lambda: _env_int("TOPIC_WINDOW_SIZE", 7))
     step: int = field(default_factory=lambda: _env_int("TOPIC_WINDOW_STEP", 2))
-    enable_merge: bool = field(default_factory=lambda: os.getenv("ENABLE_MERGE", "true").lower() == "true")
+    enable_merge: bool = field(default_factory=lambda: os.getenv("ENABLE_MERGE", "false").lower() == "true")
     merge_size: int = field(default_factory=lambda: _env_int("MERGE_SIZE", 4))
     merge_step: int = field(default_factory=lambda: _env_int("MERGE_STEP", 2))
     merge_max_iterations: int = field(default_factory=lambda: _env_int("MERGE_MAX_ITERATIONS", 100))
@@ -183,7 +183,10 @@ def _llm_merge(invoke, prompt_fn, result_key: str):
     def merge(items: List[Dict[str, Any]]) -> Tuple[bool, List[Dict[str, Any]]]:
         if len(items) < 2:
             return False, items
-        result = invoke(prompt_fn([_omit_internal(item) for item in items])).get("json") or {}
+        try:
+            result = invoke(prompt_fn([_omit_internal(item) for item in items])).get("json") or {}
+        except RuntimeError:
+            return False, items
         merged = result.get(result_key, items)
         if not isinstance(merged, list):
             return False, items
@@ -204,6 +207,7 @@ def _llm_merge(invoke, prompt_fn, result_key: str):
 
 def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtractorConfig] = None) -> dict:
     config = config or TopicExtractorConfig()
+    config.enable_merge = False
     if not memories:
         return {"composite_contexts": [], "knowledge": []}
 
