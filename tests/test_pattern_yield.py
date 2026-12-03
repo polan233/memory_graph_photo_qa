@@ -1,4 +1,5 @@
 from mgx.mining.agents.ContextualPatternMiningAgent.per_seed_agent import tier2_seed_limit
+from mgx.mining.agents.ContextualPatternMiningAgent.tools import _get_raw_findings
 from mgx.mining.agents.EvolvingPatternMiningAgent import sweep_runner, tools
 from mgx.mining.agents.PatternConsolidationAgent.agent import merge_patterns
 import inspect
@@ -13,6 +14,35 @@ def test_tier2_seed_limit_scales_with_photos_and_caps_at_150():
 
 def test_pattern_merge_threshold_is_0_92():
     assert inspect.signature(merge_patterns).parameters["similarity_threshold"].default == 0.92
+
+
+def test_raw_findings_are_paged_and_compact():
+    seeds = [
+        {
+            "seed_label": f"s{i}",
+            "seed_kind": "location",
+            "photo_count": 10,
+            "findings": [{
+                "title": f"t{i}",
+                "condition_dim": "location",
+                "condition_value": "京都",
+                "action_dim": "activity",
+                "action_value": "散步",
+                "strength": "60%（6/10）",
+                "summary": "摘要",
+                "confidence": 0.8,
+                "photo_text": "x" * 5000,
+            }],
+        }
+        for i in range(10)
+    ]
+    page = _get_raw_findings(seeds, {"offset": 0, "limit": 20})
+    assert page["total_seeds"] == 10
+    assert page["limit"] == 8
+    assert page["next_offset"] == 8
+    assert len(page["findings"]) == 8
+    assert "photo_text" not in page["findings"][0]["findings"][0]
+    assert _get_raw_findings(seeds, {"offset": 8})["next_offset"] is None
 
 
 def test_evolving_sweep_asks_for_20_pairs():

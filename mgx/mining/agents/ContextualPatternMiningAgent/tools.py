@@ -31,6 +31,12 @@ def _output_contextual_pattern(conn, raw_findings: list, args: dict) -> dict:
 
     if not title or not summary or not condition_dim or not action_dim:
         return {"error": "title/summary/condition_dim/action_dim 不能为空。"}
+    taken = conn.execute(
+        "SELECT 1 FROM akb_knowledge WHERE knowledge_type='pattern' AND title=? LIMIT 1",
+        (title,),
+    ).fetchone()
+    if taken:
+        return {"saved": False, "reason": "title exists", "title": title}
 
     k_id = f"cp_{uuid.uuid4().hex[:8]}"
     now = datetime.now(timezone.utc).isoformat()
@@ -59,10 +65,38 @@ def _output_contextual_pattern(conn, raw_findings: list, args: dict) -> dict:
     return {"saved": True, "id": k_id, "title": title}
 
 
-def _get_raw_findings(raw_findings: list, args: dict) -> dict:
+_FINDING_KEYS = (
+    "title", "condition_dim", "condition_value", "action_dim", "action_value",
+    "strength", "summary", "confidence",
+)
+_RAW_PAGE_SIZE = 8
+
+
+def _compact_seed(seed: dict) -> dict:
+    findings = []
+    for item in seed.get("findings") or []:
+        if isinstance(item, dict):
+            findings.append({key: item.get(key) for key in _FINDING_KEYS})
     return {
-        "total_findings": len(raw_findings),
-        "findings": raw_findings,
+        "seed_label": seed.get("seed_label"),
+        "seed_kind": seed.get("seed_kind"),
+        "photo_count": seed.get("photo_count"),
+        "findings": findings,
+    }
+
+
+def _get_raw_findings(raw_findings: list, args: dict) -> dict:
+    offset = max(0, int(args.get("offset") or 0))
+    limit = int(args.get("limit") or _RAW_PAGE_SIZE)
+    limit = min(max(limit, 1), _RAW_PAGE_SIZE)
+    page = [_compact_seed(seed) for seed in raw_findings[offset:offset + limit]]
+    next_offset = offset + limit if offset + limit < len(raw_findings) else None
+    return {
+        "total_seeds": len(raw_findings),
+        "offset": offset,
+        "limit": limit,
+        "next_offset": next_offset,
+        "findings": page,
     }
 
 
@@ -87,8 +121,8 @@ def build_contextual_synthesis_mcp_server(raw_findings: list, graph_db_path: str
 
     raw_findings_tool = _make_tool(
         "get_raw_findings",
-        "读取 Phase 1 所有 per-seed VL 推理的 raw findings。",
-        {},
+        "分页读取 Phase 1 的 raw findings。一次最多 8 个 seed。从 offset=0 开始，按返回的 next_offset 继续，直到 next_offset 为空。",
+        {"offset": int, "limit": int},
         lambda conn, args: _get_raw_findings(raw_findings, args),
     )
 

@@ -59,10 +59,10 @@ Contextual Patterns 分为以下四种子类型，你需要逐一覆盖：
 
 你只有 **3 个工具**，用法如下：
 
-### get_raw_findings()
-**作用**：读取 Phase 1 所有 VL LLM 产生的原始发现。返回按 seed 分组的 raw findings 列表。
+### get_raw_findings(offset, limit)
+**作用**：分页读取 Phase 1 的原始发现。一次最多 8 个 seed，只含标题、条件、行为、数字和摘要。
 
-**何时调用**：工作流第一步，必须最先调用。只需调用一次。
+**何时调用**：工作流第一步。从 `offset=0, limit=8` 开始，返回里的 `next_offset` 不为空就继续取，直到取完。不要一次要全部。
 
 **返回格式**：
 ```json
@@ -155,8 +155,8 @@ Contextual Patterns 分为以下四种子类型，你需要逐一覆盖：
 ## 三、工作流（五阶段循环）
 
 ```
-Phase 1: 读取所有 raw findings
-   └── 调用 get_raw_findings() → 查看所有 seed 的发现
+Phase 1: 分页读取 raw findings
+   └── get_raw_findings(offset=0, limit=8)，按 next_offset 翻页直到取完
 
 Phase 2: 去重合并
    ├── 识别相同 condition + 相同 action 维度的重叠发现
