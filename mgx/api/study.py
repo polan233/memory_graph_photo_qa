@@ -16,9 +16,13 @@ from mgx.study.assign import assign_slots
 from mgx.study.export import export_zip, rating_rows, ratings_csv
 from mgx.study.knowledge_export import rating_rows as knowledge_rating_rows
 from mgx.study.knowledge_export import ratings_csv as knowledge_ratings_csv
+from mgx.study.knowledge_replay import load_states as load_knowledge_states
+from mgx.study.knowledge_replay import render_replay_html as render_knowledge_html
 from mgx.study.knowledge_text import render_text
 from mgx.study.knowledge_view import participant_view as knowledge_participant_view
 from mgx.study.knowledge_view import step_of
+from mgx.study.qa_replay import build_replay_data, load_states as load_qa_states
+from mgx.study.qa_replay import render_replay_html as render_qa_html
 from mgx.study.rubric import RUBRIC
 from mgx.study.view import build_display, parse_rating, parse_ratings, participant_view, photo_meta, to_slot
 
@@ -602,6 +606,72 @@ def knowledge_csv(sid: str):
     return send_file(
         BytesIO(payload), mimetype="text/csv", as_attachment=True, download_name=f"{sid}-knowledge-ratings.csv",
     )
+
+
+def _replay_mode() -> str:
+    mode = request.args.get("mode", "")
+    if mode not in ("participant", "researcher"):
+        raise ValueError("mode 必须是 participant 或 researcher")
+    return mode
+
+
+def _include_practice() -> bool:
+    raw = request.args.get("include_practice", "0")
+    if raw not in ("0", "1"):
+        raise ValueError("include_practice 必须是 0 或 1")
+    return raw == "1"
+
+
+def _html_attachment(page: str, filename: str):
+    return send_file(
+        BytesIO(page.encode("utf-8")),
+        mimetype="text/html",
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+def _no_replay(has_other: bool):
+    message = "没有可导出的场次" if has_other else "参与者不存在"
+    return jsonify({"error": message}), 404
+
+
+@study_bp.get("/api/study/participants/<participant_id>/replay/qa")
+def participant_qa_replay(participant_id: str):
+    mode = _replay_mode()
+    include_practice = _include_practice()
+    root = _root()
+    states = load_qa_states(participant_id, data_root=root)
+    if not states:
+        return _no_replay(bool(load_knowledge_states(participant_id, data_root=root)))
+    data = build_replay_data(
+        participant_id,
+        mode=mode,
+        data_root=root,
+        include_practice=include_practice,
+        states=states,
+    )
+    if not data["groups"]:
+        return jsonify({"error": "没有可导出的场次"}), 404
+    page = render_qa_html(
+        participant_id,
+        mode=mode,
+        data_root=root,
+        include_practice=include_practice,
+        states=states,
+    )
+    return _html_attachment(page, f"{participant_id}-qa-{mode}.html")
+
+
+@study_bp.get("/api/study/participants/<participant_id>/replay/knowledge")
+def participant_knowledge_replay(participant_id: str):
+    mode = _replay_mode()
+    root = _root()
+    states = load_knowledge_states(participant_id, data_root=root)
+    if not states:
+        return _no_replay(bool(load_qa_states(participant_id, data_root=root)))
+    page = render_knowledge_html(states, mode=mode, data_root=root)
+    return _html_attachment(page, f"{participant_id}-knowledge-{mode}.html")
 
 
 def _page(name: str):

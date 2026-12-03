@@ -32,7 +32,7 @@ Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 
 - 导出：每个 session 的 `log.jsonl`、`ratings.csv`，或 `/api/study/export.zip`。`rule_outcome` 按 OmniQuery 论文：两边 UPA 都 ≤2 为 `both_bad`，否则比 UPA，再比 UPC
 - 回放 `/study/replay/<session_id>` 逐事件单步查看；也可拖入导出的 jsonl
 
-问答回放可以另导出成一个离线 HTML，供访谈时打开，不依赖本机服务。命令是 `python scripts/export_study_replay.py --participant <participant_id> --mode participant|researcher`，默认写到 `data/study_exports/<participant_id>-qa-<mode>.html`（该目录不进 git）。同一参与者的情境提示和自由提问按阶段列在左侧；练习 session 默认不导出，加上 `--include-practice` 才包含。文件内嵌缩略图（长边 200，质量 55）。至少在一栏被引用的照片另有大图（长边 720，质量 60）；未被引用的只有缩略图，点开时用缩略图显示。文件里还有 marked、DOMPurify 和页面样式。照片文件与媒体路由一样：`jpeg_path` 非空就用它，否则用 `path`。参与者版只重现当时看到的两栏、打分和跳过原因。研究者版在每栏旁标出方法，并标出联想照片的 `via` 和 `in_pool`、知识条目和拆解。规格见 `docs/superpowers/specs/2026-12-03-qa-replay-html-design.md`。
+问答回放可以另导出成一个离线 HTML，供访谈时打开，不依赖本机服务。命令是 `python scripts/export_study_replay.py --participant <participant_id> --mode participant|researcher`，默认写到 `data/study_exports/<participant_id>-qa-<mode>.html`（该目录不进 git）。同一参与者的情境提示和自由提问按阶段列在左侧；练习 session 默认不导出，加上 `--include-practice` 才包含。控制台 `/study/admin` 最下方的「离线回放」也可以下载，不必写这个目录：`GET /api/study/participants/<participant_id>/replay/qa?mode=participant|researcher&include_practice=0|1`，文件名与命令行默认相同。问答默认不含练习，页面上有「含练习」勾选。参与者编号从问答 session 和知识 session 汇总。人不存在时 404「参与者不存在」；去掉练习后没有题时 404「没有可导出的场次」；`mode` 非法 400。文件内嵌缩略图（长边 200，质量 55）。至少在一栏被引用的照片另有大图（长边 720，质量 60）；未被引用的只有缩略图，点开时用缩略图显示。文件里还有 marked、DOMPurify 和页面样式。照片文件与媒体路由一样：`jpeg_path` 非空就用它，否则用 `path`。参与者版只重现当时看到的两栏、打分和跳过原因。研究者版在每栏旁标出方法，并标出联想照片的 `via` 和 `in_pool`、知识条目和拆解。规格见 `docs/superpowers/specs/2026-12-03-qa-replay-html-design.md`。
 
 RQ3 的对比指标和图谱联想统计用离线脚本计算，不进问答。`python scripts/analyze_rq3.py` 读 `data/study_sessions/`，并只读各 run 的 `graph.db` 与 `baseline.db`。默认跳过练习 session，写出 `data/study_exports/rq3_questions.csv` 与 `rq3_associations.csv`（该目录不进 git）。`--participant` 可重复，`--include-practice` 纳入练习，`--codes` 合并题型编码（多位编码者时优先空的 `coder`，否则取文件中的第一条），`--out-dir` 改输出目录。定义见 `docs/superpowers/specs/2026-12-03-rq3-metrics-design.md`。
 
@@ -42,7 +42,7 @@ RQ3 的对比指标和图谱联想统计用离线脚本计算，不进问答。`
 
 每人 12 条 pattern（`stable` / `contextual` / `evolving` 尽量各 4 条，不足时按这个顺序用剩余补）和 12 条 OmniQuery 知识。滑窗知识分成五层：有 EXIF 时间的按中位时间名次四等分，没有时间的单独一层；12 个名额按各层条数用最大余数法分配。该参与者在这个 run 上任何问答 session 里被引用过的知识不抽。抽样 seed 和结果写在 `session_created`（`sampler` 为 `v2`）。
 
-知识回放是离线单文件：`python scripts/export_study_replay.py --participant <id> --mode participant|researcher --kind knowledge`，默认写到 `data/study_exports/<id>-knowledge-<mode>.html`。按出示顺序列出替换后的句子、分数和用时，并把裁剪后的人脸压到长边 200 后嵌进文件。参与者版不显示来源；研究者版另外显示来源、类型、时间层、知识 id、原文和各来源平均分。规格见 `docs/superpowers/specs/2026-12-03-knowledge-replay-html-design.md`。
+知识回放是离线单文件：`python scripts/export_study_replay.py --participant <id> --mode participant|researcher --kind knowledge`，默认写到 `data/study_exports/<id>-knowledge-<mode>.html`。同一张「离线回放」卡片里的「知识回放」按钮走 `GET /api/study/participants/<participant_id>/replay/knowledge?mode=participant|researcher`，文件名与命令行默认相同。按出示顺序列出替换后的句子、分数和用时，并把裁剪后的人脸压到长边 200 后嵌进文件。参与者版不显示来源；研究者版另外显示来源、类型、时间层、知识 id、原文和各来源平均分。规格见 `docs/superpowers/specs/2026-12-03-knowledge-replay-html-design.md`。
 
 pattern 正文里的「人物#N」、顿号简写「、#N」和「至 #N」会对应到人脸聚类。每个聚类最多 4 张代表人脸，经 `GET /media/<run_id>/face/<unit_id>` 按检测时的 JPEG 像素框外扩后裁出。参与者能认的就填称呼，留空则整段里写成「某位常出现的人」；同一段里有两个及以上没起称呼的人时，按出现顺序加（甲）（乙）。称呼不写回图谱。
 

@@ -3,7 +3,7 @@
 日期：2026-12-03
 状态：按此实现
 
-依据 `research/IMPLEMENTATION_GAPS.md` 的 G9、`research/EXPERIMENT_PLAN.md` 第 7–8 节、`docs/superpowers/specs/2026-11-11-study-session-design.md`、`docs/superpowers/specs/2026-12-03-study-platform-fixes-design.md`。访谈时用参与者版帮参与者回忆具体是哪一题；研究者版用于对照日志。不改在线回放 `/study/replay/<session_id>`，不改参与者页、控制台、`mgx/api/study.py`、`mgx/study/store.py`、`mgx/study/export.py`、`mgx/study/view.py`。
+依据 `research/IMPLEMENTATION_GAPS.md` 的 G9、`research/EXPERIMENT_PLAN.md` 第 7–8 节、`docs/superpowers/specs/2026-11-11-study-session-design.md`、`docs/superpowers/specs/2026-12-03-study-platform-fixes-design.md`。访谈时用参与者版帮参与者回忆具体是哪一题；研究者版用于对照日志。不改在线回放 `/study/replay/<session_id>`，不改参与者页、`mgx/study/store.py`、`mgx/study/export.py`、`mgx/study/view.py`。控制台增加按参与者下载的入口，见第 8 节。
 
 ## 目标
 
@@ -16,7 +16,7 @@
 - 不回放 `ui`、`rating_changed` 的中间过程，也不恢复当时有没有展开照片。每次点开一题都先只显示被引用的照片。
 - 不嵌入两栏回答的 prompt、`raw_reply`、`plan_call`，也不嵌入 `ask_failed.error`。异常文本里会出现库文件名。
 - 不改 session 日志，不写 `run.db`。
-- 练习 session 默认不进文件。没有控制台按钮。
+- 练习 session 默认不进文件。控制台导出同样默认不含练习，可以勾选「含练习」。
 
 ## 1. 照片从哪里读
 
@@ -209,3 +209,31 @@ def build_offline_html(
 - 研究者版含方法名、`expanded`、`in_pool`（含 null）、`via`、`matched_domains`、知识三条字段和 `plan`；夹具里的 prompt 原文不出现。
 - `--include-practice` 时练习题出现在「练习」组。
 - `write_replay` 能把文件写到指定路径。
+- 控制台接口：问答和知识各两种 mode 都是 200 附件；未知参与者 404「参与者不存在」；`mode` 非法 400。参与者版响应按第 5 节做单盲断言。200 的正文与 `write_replay` 写出的文件一致，且接口不创建 `study_exports/`。只有练习且 `include_practice=0` 时问答 404「没有可导出的场次」。
+
+## 8. 控制台
+
+研究者在 `/study/admin` 最下方的「离线回放」按参与者下载。参与者编号从已有的问答 session 和知识 session 汇总，按 `participant_id` 去重，再按字符串排序。没有场次时表里写「还没有场次」。
+
+每一行两个入口：
+
+- 问答回放：下拉「参与者版」「研究者版」，勾选「含练习」（默认不勾），按钮「问答回放」。
+- 知识回放：同样的下拉，按钮「知识回放」。没有练习勾选。
+
+点按钮请求下面的接口，浏览器把响应存成文件。失败时在这张卡片里显示返回的 `error`，不跳走。
+
+```text
+GET /api/study/participants/<participant_id>/replay/qa?mode=participant|researcher&include_practice=0|1
+GET /api/study/participants/<participant_id>/replay/knowledge?mode=participant|researcher
+```
+
+接口直接返回 HTML 附件，不写 `data/study_exports/`。文件名与命令行默认相同：`<participant_id>-qa-<mode>.html`、`<participant_id>-knowledge-<mode>.html`。正文用各自的 `render_replay_html`，与 `write_replay` 写出的文件相同。命令行脚本保留，继续调用同一个 `write_replay`。
+
+`mode` 缺省或不在这两个值里：400，`{"error": "mode 必须是 participant 或 researcher"}`。`include_practice` 只在问答接口读取，缺省 `0`；不是 `0` 或 `1`：400，`{"error": "include_practice 必须是 0 或 1"}`。
+
+404 自己返回中文 `error`，不用 `session not found`：
+
+- 问答和知识日志里都没有这个参与者：`参与者不存在`
+- 人在，但这一类没有可导出的场次：`没有可导出的场次`。问答在去掉练习后一个题都没有，也算这一种。
+
+只有练习、又没加 `--include-practice` 时，命令行仍写出空列表文件，退出码 0。同一个情况接口返回 404。

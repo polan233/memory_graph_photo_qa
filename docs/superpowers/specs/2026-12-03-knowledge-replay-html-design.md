@@ -108,3 +108,14 @@
 - 多场按建场时间排序。
 - 人脸嵌成 `data:image/jpeg;base64`，长边不超过 200。
 - 已有问答回放测试保持通过。
+- 控制台知识回放接口两种 mode 为 200；未知参与者 404「参与者不存在」；只有问答、没有知识场时 404「没有可导出的场次」；`mode` 非法 400。参与者版按第 4 节做单盲断言。200 的正文与 `write_replay` 写出的文件一致。
+
+## 7. 控制台
+
+与问答回放共用 `/study/admin` 的「离线回放」卡片，见 `docs/superpowers/specs/2026-12-03-qa-replay-html-design.md` 第 8 节。知识这一列只有模式下拉和「知识回放」按钮。
+
+```text
+GET /api/study/participants/<participant_id>/replay/knowledge?mode=participant|researcher
+```
+
+附件名 `<participant_id>-knowledge-<mode>.html`。不写 `data/study_exports/`。`include_practice` 不读取。没有这个人的知识场、但问答日志里有他：404「没有可导出的场次」。两边都没有：404「参与者不存在」。`mode` 非法 400，文案与问答回放相同。

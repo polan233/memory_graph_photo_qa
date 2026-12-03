@@ -1,6 +1,8 @@
 const STATUS_LABEL = { created: "已创建", started: "进行中", ended: "已结束" };
 const PHASE_LABEL = { practice: "练习", prompt: "情境提示", free: "自由提问" };
 const KNOWLEDGE_STEP = { intro: "未开始", naming: "人物命名", rating: "打分中", done: "已结束" };
+let qaRows = [];
+let knowledgeRows = [];
 
 function $(id) {
   return document.getElementById(id);
@@ -129,7 +131,9 @@ function showTableError(err) {
 
 async function loadSessions() {
   const { sessions } = await api("/api/study/sessions");
+  qaRows = sessions;
   renderSessions(sessions);
+  renderExports();
 }
 
 function renderKnowledge(rows) {
@@ -175,12 +179,100 @@ async function endKnowledge(sessionId) {
 
 async function loadKnowledge() {
   const { sessions } = await api("/api/study/knowledge/sessions");
+  knowledgeRows = sessions;
   renderKnowledge(sessions);
+  renderExports();
+}
+
+function downloadName(header, fallback) {
+  if (!header) return fallback;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star) return decodeURIComponent(star[1]);
+  const plain = /filename="([^"]+)"/i.exec(header);
+  return plain ? plain[1] : fallback;
+}
+
+function showReplayError(err) {
+  const errEl = $("replayError");
+  errEl.textContent = String(err.message || err);
+  errEl.hidden = false;
+}
+
+async function downloadReplay(participantId, kind, mode, includePractice) {
+  $("replayError").hidden = true;
+  const params = new URLSearchParams({ mode });
+  if (kind === "qa") params.set("include_practice", includePractice ? "1" : "0");
+  const url = `/api/study/participants/${encodeURIComponent(participantId)}/replay/${kind}?${params}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || "下载失败");
+  }
+  const fallback = `${participantId}-${kind}-${mode}.html`;
+  const blob = await res.blob();
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = downloadName(res.headers.get("Content-Disposition"), fallback);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(href);
+}
+
+function replayCell(participantId, kind) {
+  const td = document.createElement("td");
+  const wrap = document.createElement("div");
+  wrap.className = "actions";
+  const mode = document.createElement("select");
+  mode.append(new Option("参与者版", "participant"), new Option("研究者版", "researcher"));
+  wrap.append(mode);
+  let practice = null;
+  if (kind === "qa") {
+    const label = document.createElement("label");
+    label.className = "replay-practice";
+    practice = document.createElement("input");
+    practice.type = "checkbox";
+    label.append(practice, document.createTextNode("含练习"));
+    wrap.append(label);
+  }
+  const text = kind === "qa" ? "问答回放" : "知识回放";
+  wrap.append(actionButton(text, () => {
+    downloadReplay(participantId, kind, mode.value, Boolean(practice && practice.checked)).catch(showReplayError);
+  }));
+  td.append(wrap);
+  return td;
+}
+
+function renderExports() {
+  const ids = new Set();
+  for (const row of qaRows) ids.add(row.participant_id);
+  for (const row of knowledgeRows) ids.add(row.participant_id);
+  const body = $("replayBody");
+  body.replaceChildren();
+  const sorted = [...ids].filter(Boolean).sort();
+  if (!sorted.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 3;
+    td.textContent = "还没有场次";
+    tr.append(td);
+    body.append(tr);
+    return;
+  }
+  for (const participantId of sorted) {
+    const tr = document.createElement("tr");
+    const who = document.createElement("td");
+    who.textContent = participantId;
+    tr.append(who, replayCell(participantId, "qa"), replayCell(participantId, "knowledge"));
+    body.append(tr);
+  }
 }
 
 async function refreshAll() {
   $("createError").hidden = true;
   $("knowledgeError").hidden = true;
+  $("replayError").hidden = true;
   await Promise.all([loadRuns(), loadSessions(), loadKnowledge()]);
 }
 

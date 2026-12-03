@@ -357,7 +357,7 @@ v1 日志仍然只含四个时间段，`time_quartile` 是 1–4。fold 和 CSV 
 
 刷新按 view 的 `step` 和 `cursor` 恢复。进入打分页或换一条时发 `shown`。
 
-控制台 `web/study/admin.html`、`admin.js` 增加「新建知识打分」和一张列表。每行有打开、结束（未结束时）、log.jsonl、ratings.csv。原有问答表格的列和链接不变。顶部的 zip 按钮仍是 `/api/study/export.zip`。
+控制台 `web/study/admin.html`、`admin.js` 增加「新建知识打分」和一张列表。每行有打开、结束（未结束时）、log.jsonl、ratings.csv。原有问答表格的列和链接不变。顶部的 zip 按钮仍是 `/api/study/export.zip`。另有「离线回放」卡片，按参与者下载问答回放和知识回放，见 `docs/superpowers/specs/2026-12-03-qa-replay-html-design.md` 第 8 节。
 
 ## 10. 文件
 
