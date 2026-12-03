@@ -23,7 +23,7 @@
 
 ## 下一步
 
-- 用户定 D1–D4 后，按 `research/IMPLEMENTATION_GAPS.md` 的顺序由新 agent 实现实验平台（G1–G10），每项先写 spec。
+- D1–D4 已定，工作区已提交干净。按 `research/IMPLEMENTATION_GAPS.md` 的顺序由新 agent 实现实验平台（G1–G12），每项先写 spec。
 - 平台完成后做试点，按 `EXPERIMENT_PLAN.md` 第 11 节修订，再冻结。
 
 ## 最近更新
