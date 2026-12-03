@@ -24,7 +24,7 @@
 
 1. 参与者导出一段连续时间内的约 1000 张照片，截图也算，视频不收。张数理由与 OmniQuery 相同：一次全塞给模型会超出上下文，必须靠检索。
 2. 参与者先删掉敏感照片，研究者记录删除张数。
-3. 研究者在本机跑完：入库 → 人脸 → VLM → 构图 → 挖掘 → OmniQuery baseline → `scripts/build_ask_index.py`。记录各阶段耗时。
+3. 研究者在本机跑完：入库 → 人脸 → VLM → 构图 → 挖掘（统一用 Web 的 Pipeline 页签，因为人脸和 VLM 没有单独脚本），然后 `scripts/run_omniquery_baseline.py` → `scripts/build_ask_index.py`。各阶段耗时自动写入 `data/runs/<run_id>/reports/timings.json`，用 `scripts/report_timings.py --run-id <id>` 汇总。
 4. 流水线跑完后一周内进行正式会话。
 
 ## 4. 会话流程（约 85 分钟）
@@ -113,7 +113,7 @@ Q7 放在最后，避免前面的回答被「两边不一样」的提示带偏�
 
 - 主终点：RQ1 的 ΔUPA。以参与者为单位，每人取全部有效题目的平均差，Wilcoxon 符号秩检验（双侧，α=0.05），报告匹配秩二列相关作为效应量。
 - RQ1 其余指标（ΔUPC、规则胜负）同法报告。另按 OmniQuery 表 2、表 3 的格式列出题级平均分、准确率（UPA≥4）和胜负比例，方便对照。
-- 敏感性：题级累积 logit 混合模型，方法为固定效应，参与者与题目为随机效应。
+- 敏感性（只用 Python）：题级线性混合模型（`statsmodels` 的 `MixedLM`，方法为固定效应，参与者为随机截距）；另用序数 logit（`OrderedModel`）做稳健性检查。Python 里没有成熟的混合序数模型，这一局限在论文里写明。
 - RQ2：每个题型单独做 RQ1 的分析，三个题型做 Holm 校正；某人缺某类题时，该类不纳入此人。混合模型加入方法 × 题型交互。
 - RQ3：对比指标中，引用时段覆盖用参与者层面的 Wilcoxon 检验（只用聚合题）；引用重合、联想与质量为描述与探索性比较。图谱自身统计只做描述，报告参与者间的均值与范围。定义见 `research/FRAMING.md`「联想」与 `research/DRAFTS.md`「RQ3 细化」。
 - RQ4：每人符合分的平均差（pattern 减 OmniQuery），Wilcoxon 检验；按频率、条件、演变分别描述。

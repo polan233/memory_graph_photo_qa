@@ -28,6 +28,8 @@
 
 ### P0：正式实验前必须完成
 
+G1–G4 已完成并验收（2026-12-03）：spec `607c5c1`，G1 `db427ab`，G2 `7239135`，G3 `a8c7ff6`，G4 `e968358`。`in_pool` 由 `mgx/retrieve/nl.py` 的 `cross_select_pool` 判定，只写在图谱证据上；参与者视图与页面脚本不含 `in_pool`、`matched_domains`。
+
 **G1 扩展照片补记直接命中（RQ3 纯联想 / 补位）**
 
 - 现状：`expand_by_edges` 给扩展照片写死 `"matched_domains": {}`；`domain_hits` 只存每域计数（`graph_retrieve.py`、`baseline_retrieve.py`）。
@@ -53,7 +55,7 @@
 - 要做：建 session 时选 `phase`（`practice`、`prompt`、`free`），写进 `session_created`。控制台显示，`ratings.csv` 加 `phase` 列。
 - 用途：情境提示题与自由提问分开报告；练习 session 不进分析。
 
-**G5 知识打分（RQ4）**
+**G5 知识打分（RQ4）**（已完成并验收：`7d8a2e6` spec、`6a0a6ec` 后端、`9e3d6a1` 页面、`e6a8c9a` wiki。日志在 `data/knowledge_sessions/`。OmniQuery 抽样已改为五层（四个时间段 + 无时间，最大余数法分配名额，`sampler=v2`，`c0e837a`）：run `5ae021a8` 有 255/1068 张照片无 EXIF，561 条知识只涉及这类照片，原先被整体排除。符合分第 3 档按用户措辞「有符合的部分，也有不符或说得太满的地方」（`654b423`））
 
 新功能，单独一个 spec。组成：
 
@@ -64,7 +66,7 @@
 5. 日志与导出。沿用只追加 jsonl 的做法。导出 `knowledge_ratings.csv`：participant_id、knowledge_id、source（pattern / omniquery）、subtype、time_quartile、显示文本、score、rate_ms。
 6. 单盲测试：参与者接口的响应里不出现 `pattern`、`omniquery`、`knowledge_type`、`source`。
 
-**G6 RQ3 指标计算脚本**
+**G6 RQ3 指标计算脚本**（已完成并验收：`8eaf435` spec、`124df38` 实现、`e93fff4` 修订。修订内容：判定不了的一律留空并单独计数；占比分母只含可判定条目；来源种子与种子集合取交集；汇总加参与者间均值与范围；题型取值统一为 direct / aggregation / knowledge / other）
 
 - 离线脚本（如 `scripts/analyze_rq3.py`），输入导出的 session jsonl 与各 run 目录，输出每题一行的 CSV。
 - 时段：`mgx/mining/segments.py` 的 `auto_segments(graph.db)`（读节点 payload 的 `time.absolute`，无 EXIF 的照片不计入，另报张数）。
@@ -72,7 +74,7 @@
 - 线索归类：边表 → 五类上下文。`time_day_edge`、`ai_time_edge` → 时间；`address_edge` → 地点；`person_edge` → 人物；`ai_event_edge`、`environment_edge` → 照片描述；`object_edge` → 物件。主线索取 `via` 中权重最高的一条。开放的线索由 `plan` 决定（`domain_queries`、`time_range`、`people`）。
 - 输出列：对比指标（引用时段覆盖、引用 Jaccard、各自独有张数、是否有联想独有引用）与图谱统计（联想记忆数、纯联想数、被采用数、独有数、跨经历数、跨窗数、主线索、线索种数、开放的线索）。按 `research/DRAFTS.md`「RQ3 细化」的定义实现，并在脚本开头注明对应关系。
 
-**G9 问答回放 HTML（离线单文件）**
+**G9 问答回放 HTML（离线单文件）**（已完成并验收：`501b188` spec、`b4c3b7c` 实现。复用接口在 `mgx/study/offline_html.py`；真实日志导出待试点时验证）
 
 - 现状：`/study/replay/<id>` 是研究者用的单步事件回放，显示方法名，照片从本地服务 `/media/<run_id>/photo/<id>` 加载，离开服务就看不到图。
 - 要做：按参与者导出一个 HTML 文件（如 `scripts/export_study_replay.py --participant <id>`，或控制台按钮），覆盖该参与者的 prompt 与 free session，练习 session 可选。
@@ -83,13 +85,13 @@
   - 复用 `web/vendor` 的 marked、DOMPurify 与 `web/markdown.js`，内联进文件。
 - 验收：断网、不开服务时双击能打开；参与者版通过单盲断言；与参与者页同一题的显示一致。
 
-**G10 知识回放 HTML（离线单文件）**
+**G10 知识回放 HTML（离线单文件）**（已完成并验收：`178458b` spec、`8425a2e` 实现、`e29da21` wiki。`scripts/export_study_replay.py --kind knowledge`）
 
 - 依赖 G5 的知识打分日志。
 - 要做：按参与者导出一个 HTML，按当时的出示顺序列出知识句子（替换后的显示文本）和所打的分。参与者版不显示来源；研究者版另外显示来源、类型（频率 / 条件 / 演变 / OmniQuery）、知识 id、替换前原文、所涉照片的时间。
 - 验收：同 G9；参与者版全文不出现 `pattern`、`omniquery`、`source`、`knowledge_type`。
 
-**G11 pattern 正文去工程词（D3）**
+**G11 pattern 正文去工程词（D3）**（已实现并验收代码：`18e491a` spec、`28c20ba` 实现、`e53e5a8` 文档即 G12。run `5ae021a8` 只读检查命中 19/75 条，库未改；要等下次挖掘才生效，真实重跑需调用付费模型，先问用户。半年代号 `2025_H1` 确定性改写为「2025年上半年」已完成并验收：`23e1858`）
 
 - 现状：run `5ae021a8` 的 75 条 pattern 中 19 条含 `ai_event`、「标签」、`alias` 等词。情境 agent 的提示词已禁止「种子」「seed」等内部术语（`ContextualPatternMiningAgent/prompts.py`），稳定与演变 agent 没有同类约束；演变 agent 的输出示例本身就带 `compare_segments(ai_event)`。
 - 要做：
@@ -104,15 +106,15 @@
 
 ### P1：试点前完成
 
-**G7 分析脚本（RQ1、RQ2、RQ4）**
+**G7 分析脚本（RQ1、RQ2、RQ4）**（已完成并验收：`bb15bbf` spec、`d11c546` 实现。环境有 scipy、pandas、sklearn，无 statsmodels，敏感性模型未运行，待用户决定是否安装）
 
 - 输入：`ratings.csv`、`knowledge_ratings.csv`、题型编码 CSV（session_id、turn、type、coder）。
 - 输出：参与者层面平均差、Wilcoxon 符号秩检验、匹配秩二列相关；RQ2 按题型分析并做 Holm 校正；OmniQuery 表 2、表 3 格式的题级表（含 ACC = UPA≥4）；编码者间 κ；跳过与失败计数；回答字数分布（检查 150 字截断）。
-- 题级累积 logit 混合模型作为敏感性分析。Python 里没有成熟的混合序数模型，可以用 R `ordinal::clmm`，在 spec 里定。
+- 敏感性分析只用 Python（用户规则，2026-12-03）：`statsmodels` 的 `MixedLM`（参与者随机截距）为主，`OrderedModel` 序数 logit 为稳健性检查。
 
 ### P2：试点中需要
 
-**G8 流水线阶段耗时**
+**G8 流水线阶段耗时**（已完成并验收：`91df533` spec、`7e9e838` 实现。挖掘整段一条，不拆子步骤；准备统一走 Pipeline 页签）
 
 - 现状：`progress.json` 只有阶段和百分比，不记耗时；各 run 也没有统一的耗时报告。
 - 要做：每个阶段记开始、结束时间，写进 run 报告。用于估计每位参与者的准备时间。

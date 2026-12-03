@@ -21,6 +21,8 @@
 
 - 2026-12-03：研究方案落盘：`PURPOSE.md`、`FRAMING.md`、`EXPERIMENT_PLAN.md`。交接清单新增 G9 问答回放 HTML、G10 知识回放 HTML。
 
+- 2026-12-03：实验平台 G1–G12 全部实现并验收，全量测试 449 passed。剩余：是否安装 statsmodels；在真实 run 上重跑挖掘以验证去工程词（付费）；试点。
+
 ## 下一步
 
 - D1–D4 已定，工作区已提交干净。按 `research/IMPLEMENTATION_GAPS.md` 的顺序由新 agent 实现实验平台（G1–G12），每项先写 spec。

@@ -130,4 +130,16 @@
 - **结论**：方法相关改动（A1–A3）与已做决定一致，建议保留并分开提交；9 个空白改动建议撤回；`.env.example` 的模型改动和 `.gitignore` 忽略研究档案需要用户确认。
 - **确定程度**：verified。
 - **请你定**：A4 模型、D `.gitignore` 两组；其余按建议处理是否可以。
+
+## 2026-12-03 — 调度 Grok agent 实现实验平台并验收
+
+- **做法**：分三批派 grok-4.7-xhigh 子 agent：G11/G12、G1–G4、G8 并行；G9、G5 并行；G6、G5 修订与 G10、G7。每批读 diff、跑测试、抽查盲法后再派下一批。
+- **验收中改动的决定**：半年代号确定性改写；OmniQuery 抽样加「无时间」层（255/1068 张照片无 EXIF）；RQ3 判定不了一律留空、分母只含可判定条目、来源种子与种子集合取交集；符合分第 3 档恢复用户措辞（agent 曾按旧指令改回）。
+- **结论**：G1–G12 完成，全量 449 passed。真实数据端到端（问答日志、重跑挖掘）尚未做，要等试点或用户同意付费调用。
+- **确定程度**：verified（测试与 diff）；真实数据行为 unverified。
+
+## 2026-12-03 — 规则：本机数据分析用 Python
+
+- **用户规则**：「本机数据分析使用python」。已写入 `research-assistant/profile.md` 与 `~/.cursor/rules/data-analysis-python.mdc`。
+- **影响**：分析计划的敏感性模型从 R `ordinal::clmm` 改为 `statsmodels` 的 `MixedLM`（主）与 `OrderedModel`（稳健性），`EXPERIMENT_PLAN.md` 第 10 节与交接清单 G7 已改，并通知 G7 agent。
 - **结果（同日）**：A4 用 pro（本机 `.env` 一致）。按组提交 6 次（`96f79a3`…`68e3f63`），撤回空白改动和 `.gitignore` 的 `research` 一行，研究档案纳入 git。`pytest` 335 passed，工作区干净。
