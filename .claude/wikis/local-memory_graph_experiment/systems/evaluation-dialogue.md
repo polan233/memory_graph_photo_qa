@@ -40,7 +40,9 @@ RQ3 的对比指标和图谱联想统计用离线脚本计算，不进问答。`
 
 问答结束后，研究者在 `/study/admin` 对同一 run、同一参与者建知识打分，打开 `/study/k/<session_id>`。日志在 `data/knowledge_sessions/<session_id>.jsonl`，不进问答的 `study_sessions`，所以问答的列表、fold、回放和 `ratings.csv` 不会读到它。若同一秒的 id 已被问答 session 占用，知识场顺延到下一秒。
 
-每人 12 条 pattern（`stable` / `contextual` / `evolving` 尽量各 4 条，不足时按这个顺序用剩余补）和 12 条 OmniQuery 知识（按所涉照片 `exif_time` 的中位时间把有时间的知识四等分，每段 3 条；没有时间的不抽）。该参与者在这个 run 上任何问答 session 里被引用过的知识不抽。抽样 seed 和结果写在 `session_created`。
+每人 12 条 pattern（`stable` / `contextual` / `evolving` 尽量各 4 条，不足时按这个顺序用剩余补）和 12 条 OmniQuery 知识。滑窗知识分成五层：有 EXIF 时间的按中位时间名次四等分，没有时间的单独一层；12 个名额按各层条数用最大余数法分配。该参与者在这个 run 上任何问答 session 里被引用过的知识不抽。抽样 seed 和结果写在 `session_created`（`sampler` 为 `v2`）。
+
+知识回放是离线单文件：`python scripts/export_study_replay.py --participant <id> --mode participant|researcher --kind knowledge`，默认写到 `data/study_exports/<id>-knowledge-<mode>.html`。按出示顺序列出替换后的句子、分数和用时，并把裁剪后的人脸嵌进文件。参与者版不显示来源；研究者版另外显示来源、类型、时间层、知识 id、原文和各来源平均分。规格见 `docs/superpowers/specs/2026-12-03-knowledge-replay-html-design.md`。
 
 pattern 正文里的「人物#N」、顿号简写「、#N」和「至 #N」会对应到人脸聚类。每个聚类最多 4 张代表人脸，经 `GET /media/<run_id>/face/<unit_id>` 按检测时的 JPEG 像素框外扩后裁出。参与者能认的就填称呼，留空则整段里写成「某位常出现的人」；同一段里有两个及以上没起称呼的人时，按出现顺序加（甲）（乙）。称呼不写回图谱。
 
