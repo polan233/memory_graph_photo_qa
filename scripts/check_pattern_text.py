@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from mgx.config import DATA_ROOT
-from mgx.mining.knowledge.plain_text import find_pattern_hits
+from mgx.mining.knowledge.plain_text import count_half_year_patterns, find_pattern_hits
 from mgx.photo_io.manifest import run_dir
 
 
@@ -42,11 +42,13 @@ def main(argv: list[str] | None = None) -> int:
             "SELECT COUNT(*) FROM akb_knowledge WHERE knowledge_type='pattern'"
         ).fetchone()[0]
         hits = find_pattern_hits(conn)
+        half_year_count = count_half_year_patterns(conn)
     finally:
         conn.close()
     print(f"run_id={args.run_id or '-'}")
     print(f"pattern_count={pattern_count}")
     print(f"hit_count={len(hits)}")
+    print(f"half_year_count={half_year_count}")
     for hit in hits:
         print(f"id={hit['id']}")
         print(f"terms={','.join(hit['terms'])}")

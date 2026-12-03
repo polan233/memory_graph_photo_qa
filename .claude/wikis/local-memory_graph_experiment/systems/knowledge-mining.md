@@ -51,9 +51,9 @@ Pattern agent 走 claude-agent-sdk，环境变量把 Anthropic 兼容接口指�
 
 ### pattern 正文
 
-稳定、情境、演变三个 agent 的 `title` 和 `summary` 给参与者看，提示词要求用日常说法，不写字段名、工具名、维度名，也不写「标签」「种子」「seed」「维度」。数字和「人物#N」保留。`evidence` 可以写工具名。
+稳定、情境、演变三个 agent 的 `title` 和 `summary` 给参与者看，提示词要求用日常说法，不写字段名、工具名、维度名，也不写「标签」「种子」「seed」「维度」。半年代号写成「2025年上半年」，不写 `2025_H1`。数字和「人物#N」保留。`evidence` 可以写工具名。
 
-`rewrite_pattern_text`（`mgx/mining/knowledge/plain_text.py`）在三阶段和 PatternConsolidation 之后运行。只处理 `knowledge_type='pattern'`。`title` 或 `summary` 命中内部词表时，用 `TOPIC_TEXT_MODEL` 经 `invoke_json_with_backoff` 改写这两列，只改措辞。改写前的原文写入 `knowledge_json` 的 `original_title`、`original_summary`。改写后仍命中词表，或数字、百分号、「人物#N」对不上，就保留改写前的列值，并记 `plain_rewrite_failed: true`。已有的 `title_embedding_json`、`summary_embedding_json` 和 `knowledge_embeddings` 在正文变化后按新文本重写；原来为空的不新建。滑窗知识和 OmniQuery 知识不进这一步。
+`rewrite_pattern_text`（`mgx/mining/knowledge/plain_text.py`）在三阶段和 PatternConsolidation 之后运行。只处理 `knowledge_type='pattern'`。先把整词 `YYYY_H1` / `YYYY_H2` 换成「YYYY年上半年 / 下半年」，不调用模型；再发生替换就把替换前的列值写入 `original_title`、`original_summary`。然后才看词表。命中时用 `TOPIC_TEXT_MODEL` 经 `invoke_json_with_backoff` 改写这两列，只改措辞，数字检查以半年代号替换后的文本为准。模型没接受时，半年代号替换仍然留下，并记 `plain_rewrite_failed: true`。已有的 `title_embedding_json`、`summary_embedding_json` 和 `knowledge_embeddings` 在正文变化后按新文本重写；原来为空的不新建。滑窗知识和 OmniQuery 知识不进这一步。
 
 只读检查：`python scripts/check_pattern_text.py --run-id <id>`。
 

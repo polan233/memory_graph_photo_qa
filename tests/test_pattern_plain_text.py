@@ -10,8 +10,10 @@ from mgx.mining.knowledge.plain_text import (
     INTERNAL_PHRASES,
     INTERNAL_TERMS,
     PARTICIPANT_TEXT_RULE,
+    count_half_year_patterns,
     find_pattern_hits,
     internal_terms,
+    normalize_half_years,
     rewrite_pattern_text,
     same_figures,
 )
@@ -253,6 +255,80 @@ def test_rewrite_only_pattern_rows_that_hit(tmp_path):
     assert _row(path, "dirty")["summary"] == "观光活动 10 条，占 33.7%"
 
 
+def test_normalize_half_years_replaces_only_whole_tokens():
+    assert normalize_half_years("2025_H1→2025_H2") == "2025年上半年→2025年下半年"
+    unchanged = "CHI学术会议，看到 H5 和 2025_H5、2025_H12、2025_h1"
+    assert normalize_half_years(unchanged) == unchanged
+
+
+def test_half_year_rewrite_stores_original_and_leaves_other_spellings(monkeypatch, tmp_path):
+    monkeypatch.setenv("MGX_SKIP_EMBEDDING", "1")
+    from mgx.graph.common import embed_texts
+
+    path = _graph(tmp_path)
+    old_title = "2025_H1→2025_H2：出行重心变化"
+    _insert(
+        path, kid="half", knowledge_type="pattern", title=old_title, summary="两段都在出行",
+        knowledge={"source": "evolving"}, title_vec=embed_texts([old_title])[0],
+    )
+    _insert(path, kid="other", knowledge_type="pattern", title="CHI学术会议", summary="看到 H5 和 2025_H12")
+    _insert(path, kid="base", knowledge_type="baseline", title="2025_H1", summary="2025_H2")
+    conn = connect_graph_db(path)
+    assert count_half_year_patterns(conn) == 1
+    conn.close()
+    engine = _Engine([])
+    stats = rewrite_pattern_text(path, engine=engine, sleep=lambda _s: None)
+
+    assert engine.calls == 0
+    assert stats["rewritten"] == 1 and stats["failed"] == 0
+    row = _row(path, "half")
+    assert row["title"] == "2025年上半年→2025年下半年：出行重心变化"
+    assert row["summary"] == "两段都在出行"
+    assert row["knowledge_json"]["original_title"] == old_title
+    assert row["knowledge_json"]["original_summary"] == "两段都在出行"
+    assert row["knowledge_json"]["source"] == "evolving"
+    assert "plain_rewrite_failed" not in row["knowledge_json"]
+    assert json.loads(row["title_embedding_json"]) == embed_texts([row["title"]])[0]
+    assert _row(path, "other")["summary"] == "看到 H5 和 2025_H12"
+    assert "original_title" not in _row(path, "other")["knowledge_json"]
+    assert _row(path, "base")["title"] == "2025_H1"
+
+
+def test_half_year_normalization_does_not_fail_the_number_check(tmp_path):
+    path = _graph(tmp_path)
+    _insert(
+        path, kid="p1", knowledge_type="pattern",
+        title="2025_H1→2025_H2", summary="季节标签占 11.8%",
+    )
+    engine = _Engine([json.dumps({
+        "title": "2025年上半年→2025年下半年",
+        "summary": "这个季节占 11.8%",
+    }, ensure_ascii=False)])
+    stats = rewrite_pattern_text(path, engine=engine, sleep=lambda _s: None)
+    row = _row(path, "p1")
+    assert engine.calls == 1
+    assert stats["rewritten"] == 1 and stats["failed"] == 0
+    assert row["title"] == "2025年上半年→2025年下半年"
+    assert row["summary"] == "这个季节占 11.8%"
+    assert row["knowledge_json"]["original_title"] == "2025_H1→2025_H2"
+    assert "plain_rewrite_failed" not in row["knowledge_json"]
+
+
+def test_failed_model_rewrite_keeps_half_year_normalization(tmp_path):
+    path = _graph(tmp_path)
+    _insert(path, kid="p1", knowledge_type="pattern", title="2025_H1", summary="季节标签 10 张")
+    engine = _Engine([json.dumps({
+        "title": "2025年上半年",
+        "summary": "季节标签 10 张",
+    }, ensure_ascii=False)])
+    rewrite_pattern_text(path, engine=engine, sleep=lambda _s: None)
+    row = _row(path, "p1")
+    assert row["title"] == "2025年上半年"
+    assert row["summary"] == "季节标签 10 张"
+    assert row["knowledge_json"]["original_title"] == "2025_H1"
+    assert row["knowledge_json"]["plain_rewrite_failed"] is True
+
+
 def _example_texts(prompt: str) -> list[str]:
     found = []
     found.extend(re.findall(r'output_(?:stable|contextual|evolving)_pattern\(\s*"([^"]*)"\s*,\s*"([^"]*)"', prompt))
@@ -278,6 +354,7 @@ def test_prompt_examples_and_rule():
         _PER_SEED_PROMPT,
         batch_focus("中段", "2025-07 → 2025-08", 1),
     ]
+    assert "2025年上半年" in PARTICIPANT_TEXT_RULE and "2025_H1" in PARTICIPANT_TEXT_RULE
     for prompt in prompts:
         assert PARTICIPANT_TEXT_RULE.strip() in prompt
         for text in _example_texts(prompt):
@@ -361,6 +438,7 @@ def test_check_script_is_read_only(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "pattern_count=2" in out
     assert "hit_count=1" in out
+    assert "half_year_count=0" in out
     assert "p1" in out and "标签" in out
     conn = connect_graph_db(path)
     try:

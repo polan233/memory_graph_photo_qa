@@ -75,6 +75,7 @@ title 和 summary 会原样展示给实验参与者，只用日常生活里的�
 不要出现字段名、工具名、维度名，例如 ai_event、location_alias、fuzzy_time、person、cross_analyze、compare_segments、alias，也不要出现「标签」「种子」「seed」「维度」。
 工具返回里如果有这些词，写进 title 和 summary 时改成具体的场所、活动或时间。
 数字、半角百分号和「人物#N」编号保持原样，不要改结论。
+时间段写成「2025年上半年」「2025年下半年」这类说法，不写 2025_H1、2025_H2。
 evidence 不给参与者看，可以写工具名和维度名。
 """.strip()
 
@@ -82,6 +83,23 @@ _TERMS = frozenset(INTERNAL_TERMS)
 _IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?%?")
 _HASH_ID = re.compile(r"#(\d+)")
+_HALF_YEAR = re.compile(r"(?<![A-Za-z0-9])(\d{4})_H([12])(?![A-Za-z0-9])")
+
+
+def normalize_half_years(text: str) -> str:
+    """Replace a whole `YYYY_H1` / `YYYY_H2` token. Other spellings stay."""
+    if not text:
+        return text or ""
+
+    def repl(match: re.Match[str]) -> str:
+        half = "上" if match.group(2) == "1" else "下"
+        return f"{match.group(1)}年{half}半年"
+
+    return _HALF_YEAR.sub(repl, text)
+
+
+def has_half_year_code(text: str) -> bool:
+    return bool(_HALF_YEAR.search(text or ""))
 
 
 def internal_terms(text: str) -> tuple[str, ...]:
@@ -157,6 +175,17 @@ def find_pattern_hits(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return hits
 
 
+def count_half_year_patterns(conn: sqlite3.Connection) -> int:
+    """Pattern rows whose title or summary contains a whole `YYYY_H1` / `YYYY_H2`."""
+    total = 0
+    for title, summary in conn.execute(
+        "SELECT title, summary FROM akb_knowledge WHERE knowledge_type='pattern'"
+    ):
+        if has_half_year_code(title) or has_half_year_code(summary):
+            total += 1
+    return total
+
+
 def _rewrite_prompt(title: str, summary: str) -> str:
     banned = "、".join([*INTERNAL_PHRASES, *INTERNAL_TERMS])
     return (
@@ -219,6 +248,18 @@ def _store_embeddings(row, new_title: str, new_summary: str) -> tuple[str | None
     return title_vec, summary_vec
 
 
+def _persist_display(conn, row, title: str, summary: str, *, failed: bool) -> None:
+    payload = _with_trace(_load_payload(row["knowledge_json"]), row, failed=failed)
+    title_vec, summary_vec = _store_embeddings(row, title, summary)
+    conn.execute(
+        "UPDATE akb_knowledge SET title=?, summary=?, knowledge_json=?, "
+        "title_embedding_json=?, summary_embedding_json=?, updated_at=datetime('now') WHERE id=?",
+        (title, summary, json.dumps(payload, ensure_ascii=False), title_vec, summary_vec, row["id"]),
+    )
+    if title != row["title"] or summary != row["summary"]:
+        _refresh_knowledge_embeddings(conn, row["id"], title, summary)
+
+
 def _refresh_knowledge_embeddings(conn, knowledge_id: str, title: str, summary: str) -> None:
     from datetime import datetime, timezone
 
@@ -247,7 +288,7 @@ def rewrite_pattern_text(
     engine=None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, int]:
-    """Rewrite pattern title/summary that contain internal words. One transaction."""
+    """Normalize half-year codes, then rewrite pattern text that still has internal words."""
     from mgx.graph.schema import connect_graph_db
     from mgx.llm import QwenEngine, invoke_json_with_backoff, topic_text_model
 
@@ -257,44 +298,41 @@ def rewrite_pattern_text(
             "SELECT id, title, summary, knowledge_json, title_embedding_json, summary_embedding_json "
             "FROM akb_knowledge WHERE knowledge_type='pattern'"
         ).fetchall()
-        hits = [row for row in rows if internal_terms(row["title"]) or internal_terms(row["summary"])]
+        pending = []
+        rewritten = 0
+        for row in rows:
+            title = normalize_half_years(row["title"])
+            summary = normalize_half_years(row["summary"])
+            changed = title != row["title"] or summary != row["summary"]
+            if internal_terms(title) or internal_terms(summary):
+                pending.append((row, title, summary))
+            elif changed:
+                _persist_display(conn, row, title, summary, failed=False)
+                rewritten += 1
         stats = {
             "scanned": len(rows),
-            "rewritten": 0,
+            "rewritten": rewritten,
             "failed": 0,
-            "skipped": len(rows) - len(hits),
+            "skipped": len(rows) - rewritten - len(pending),
         }
-        if not hits:
+        if not pending:
+            if rewritten:
+                conn.commit()
             return stats
         if engine is None:
             engine = QwenEngine(topic_text_model())
-        for row in hits:
+        for row, title, summary in pending:
             parsed = invoke_json_with_backoff(
-                engine, _rewrite_prompt(row["title"], row["summary"]), sleep=sleep,
+                engine, _rewrite_prompt(title, summary), sleep=sleep,
             )
-            candidate = _candidate(row["title"], row["summary"], parsed)
-            payload = _load_payload(row["knowledge_json"])
+            candidate = _candidate(title, summary, parsed)
             if candidate is None:
-                conn.execute(
-                    "UPDATE akb_knowledge SET knowledge_json=?, updated_at=datetime('now') WHERE id=?",
-                    (json.dumps(_with_trace(payload, row, failed=True), ensure_ascii=False), row["id"]),
-                )
+                _persist_display(conn, row, title, summary, failed=True)
                 stats["failed"] += 1
-                logger.info("pattern plain rewrite kept original id=%s", row["id"])
+                logger.info("pattern plain rewrite kept wording id=%s", row["id"])
                 continue
             new_title, new_summary = candidate
-            title_vec, summary_vec = _store_embeddings(row, new_title, new_summary)
-            conn.execute(
-                "UPDATE akb_knowledge SET title=?, summary=?, knowledge_json=?, "
-                "title_embedding_json=?, summary_embedding_json=?, updated_at=datetime('now') WHERE id=?",
-                (
-                    new_title, new_summary,
-                    json.dumps(_with_trace(payload, row, failed=False), ensure_ascii=False),
-                    title_vec, summary_vec, row["id"],
-                ),
-            )
-            if new_title != row["title"] or new_summary != row["summary"]:
-                _refresh_knowledge_embeddings(conn, row["id"], new_title, new_summary)
+            _persist_display(conn, row, new_title, new_summary, failed=False)
             stats["rewritten"] += 1
         conn.commit()
         return stats
