@@ -809,61 +809,55 @@ def _fit_ordinal(ordered_model, frame, outcome: str) -> list[dict]:
         "n_participants": int(frame["participant_id"].nunique()),
         "n_questions": int(frame["question_id"].nunique()),
     }
+    fit_kwargs = {"method": "bfgs", "disp": False}
+    if meta["n_participants"] >= 2:
+        se_type = "cluster"
+        note = ""
+        fit_kwargs["cov_type"] = "cluster"
+        fit_kwargs["cov_kwds"] = {"groups": frame["participant_id"].to_numpy()}
+    else:
+        se_type = "model"
+        note = "聚类数少于 2，使用模型标准误"
     try:
         model = ordered_model(frame[outcome].astype(float), frame[["method_graph"]], distr="logit")
-        point = model.fit(method="bfgs", disp=False)
-        used = point
-        se_type = "model"
-        note = ""
-        if meta["n_participants"] >= 2:
-            try:
-                used = point.get_robustcov_results(
-                    cov_type="cluster",
-                    groups=frame["participant_id"].to_numpy(),
-                    use_t=False,
-                )
-                se_type = "cluster"
-            except Exception as exc:
-                note = f"聚类标准误失败，改用模型标准误：{exc}"
-        else:
-            note = "聚类数少于 2，使用模型标准误"
-        params = np.asarray(point.params, dtype=float).ravel()
-        ses = np.asarray(used.bse, dtype=float).ravel()
-        if ses.size != params.size:
-            ses = np.asarray(point.bse, dtype=float).ravel()
-            se_type = "model"
-            note = note or "聚类标准误与系数长度不一致，改用模型标准误"
-        exog_names = list(model.exog_names)
-        converged = True
-        retvals = getattr(point, "mle_retvals", None)
-        if isinstance(retvals, dict) and "converged" in retvals:
-            converged = bool(retvals["converged"])
-        rows = []
-        for name, coef, se in zip(exog_names, params, ses):
-            z_value, p_value = _wald(float(coef), float(se))
-            rows.append({
-                **meta,
-                "term": name,
-                "coef": float(coef),
-                "se": float(se),
-                "z": z_value,
-                "p": p_value,
-                "se_type": se_type,
-                "converged": converged,
-                "note": note,
-            })
-        cuts = np.asarray(model.transform_threshold_params(params), dtype=float)
-        interior = [float(value) for value in cuts if math.isfinite(float(value))]
-        levels = sorted({_intish(value) for value in frame[outcome].tolist()})
-        if len(levels) >= 2 and len(interior) == len(levels) - 1:
-            labels = [f"cut:{levels[index]}|{levels[index + 1]}" for index in range(len(interior))]
-        else:
-            labels = [f"cut_{index + 1}" for index in range(len(interior))]
-        for label, cut in zip(labels, interior):
-            rows.append({**meta, "term": label, "coef": cut, "se_type": se_type, "converged": converged, "note": note})
-        return rows
+        used = model.fit(**fit_kwargs)
     except Exception as exc:
-        return [{**meta, "note": f"拟合失败：{exc}"}]
+        return [{**meta, "se_type": se_type, "note": f"拟合失败：{exc}"}]
+    params = np.asarray(used.params, dtype=float).ravel()
+    ses = np.asarray(used.bse, dtype=float).ravel()
+    k_slope = int(model.k_vars)
+    if hasattr(used.params, "index"):
+        slope_names = [str(name) for name in list(used.params.index)[:k_slope]]
+    else:
+        slope_names = [str(name) for name in list(model.exog_names)[:k_slope]]
+    converged = True
+    retvals = getattr(used, "mle_retvals", None)
+    if isinstance(retvals, dict) and "converged" in retvals:
+        converged = bool(retvals["converged"])
+    rows = []
+    for name, coef, se in zip(slope_names, params[:k_slope], ses[:k_slope]):
+        z_value, p_value = _wald(float(coef), float(se))
+        rows.append({
+            **meta,
+            "term": name,
+            "coef": float(coef),
+            "se": float(se),
+            "z": z_value,
+            "p": p_value,
+            "se_type": se_type,
+            "converged": converged,
+            "note": note,
+        })
+    cuts = np.asarray(model.transform_threshold_params(params), dtype=float)
+    interior = [float(value) for value in cuts if math.isfinite(float(value))]
+    levels = sorted({_intish(value) for value in frame[outcome].tolist()})
+    if len(levels) >= 2 and len(interior) == len(levels) - 1:
+        labels = [f"cut:{levels[index]}|{levels[index + 1]}" for index in range(len(interior))]
+    else:
+        labels = [f"cut_{index + 1}" for index in range(len(interior))]
+    for label, cut in zip(labels, interior):
+        rows.append({**meta, "term": label, "coef": cut, "se_type": se_type, "converged": converged, "note": note})
+    return rows
 
 
 def _wald(coef: float, se: float) -> tuple[float | None, float | None]:
@@ -1247,7 +1241,7 @@ def _sensitivity_markdown(context: dict) -> list[str]:
     lines = [
         "主敏感性把 UPA 与 UPC 当作连续结局，用 MixedLM（REML，lbfgs）。公式是 `score ~ method_graph`，`method_graph` 为 1 表示图谱、0 表示滑窗。参与者是随机截距。题目用 `vc_formula={\"question\": \"0 + C(question_id)\"}` 嵌在参与者内：同一题的两行共用一个题目方差成分。",
         "RQ2 只保留 direct、aggregation、knowledge，公式是 `method_graph * question_type`。参照题型按 direct、aggregation、knowledge 的顺序取第一个出现的。`method_graph` 的系数是参照题型上的均分差。",
-        "序数稳健性是 OrderedModel 比例优势 logit，自变量只有 `method_graph`，不含题型交互。标准误按参与者聚类，不用参与者固定效应：每人题量小，固定效应会占用人内对比。p 用双侧正态近似。",
+        "序数稳健性是 OrderedModel 比例优势 logit，自变量只有 `method_graph`，不含题型交互。参与者不少于 2 人时，`fit(..., cov_type=\"cluster\", cov_kwds={\"groups\": participant_id})`，`bse` 为聚类标准误。少于 2 人时不传 `cov_type`，备注写明使用模型标准误。p 用双侧正态近似。阈值只写还原后的切点 `cut:低档|高档`。",
         "这两处都是探索性近似。线性模型把 5 级分数当成连续变量。序数模型不带题目随机效应。",
     ]
     if context["prepared"]["overview"]["n_participants"] < 6:

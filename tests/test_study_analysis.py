@@ -366,6 +366,43 @@ def test_report_marks_endpoint_roles(tmp_path):
     assert overview["phase:free"] == "1"
 
 
+def test_ordinal_uses_cluster_covariance(tmp_path):
+    pytest.importorskip("statsmodels")
+    ratings = []
+    for index in range(6):
+        ratings.append(_rating(
+            participant_id=f"p{index}",
+            session_id=f"s{index}",
+            turn=1,
+            graph_upa=5 if index % 2 == 0 else 2,
+            baseline_upa=3,
+            graph_upc=4,
+            baseline_upc=2,
+            rule_outcome="graph" if index % 2 == 0 else "baseline",
+        ))
+        ratings.append(_rating(
+            participant_id=f"p{index}",
+            session_id=f"s{index}",
+            turn=2,
+            graph_upa=4,
+            baseline_upa=1 if index % 2 else 5,
+            graph_upc=3,
+            baseline_upc=4,
+            rule_outcome="graph",
+        ))
+    ratings_path = tmp_path / "ratings.csv"
+    _write(ratings_path, ratings)
+    out = tmp_path / "out"
+    run_analysis(ratings_path, out)
+    rows = [row for row in _read(out / "sensitivity_coefficients.csv") if row["model"] == "ordinal"]
+    slopes = [row for row in rows if row["term"] == "method_graph"]
+    assert slopes
+    assert {row["se_type"] for row in slopes} == {"cluster"}
+    assert all("拟合失败" not in row["note"] for row in rows)
+    assert any(row["term"].startswith("cut:") for row in rows)
+    assert all("/" not in row["term"] for row in rows)
+
+
 def test_unknown_code_and_cli_exit(tmp_path, capsys):
     ratings = tmp_path / "ratings.csv"
     codes = tmp_path / "codes.csv"
