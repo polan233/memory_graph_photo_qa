@@ -1,6 +1,5 @@
 import importlib
 import json
-import re
 import time
 
 import pytest
@@ -56,7 +55,7 @@ def test_baseline_sorts_by_exif_time_and_writes_rows(tmp_path, monkeypatch):
     assert "location_tags: 咖啡馆" in seen["text"] and "narration" not in seen["text"]
     assert stats["windows"] == 1
     rows = conn.execute("SELECT knowledge_type, knowledge_json, source_run_id FROM akb_knowledge").fetchall()
-    assert len(rows) == 2
+    assert len(rows) == 1
     assert {r["knowledge_type"] for r in rows} == {"baseline"}
     assert all(json.loads(r["knowledge_json"])["photo_ids"] == [2] for r in rows)
     assert {r["source_run_id"] for r in rows} == {"r1"}
@@ -83,23 +82,15 @@ def test_concurrent_windows_and_merges_keep_window_order(tmp_path, monkeypatch):
             raise RuntimeError("window failed")
         return [{"knowledge_title": f"w{idx}", "knowledge": "k", "photo_ids": [idx]}]
 
-    def fake_merge(engine, prompt, **kw):
-        titles = re.findall(r"- \[(w\d)\]", prompt)
-        time.sleep(0.1 if "w0" in titles else 0)
-        return {"json": {"merged_knowledge": [{"knowledge_title": "+".join(titles), "knowledge": "k", "photo_ids": [1]}]}}
-
     monkeypatch.setattr(baseline, "_extract_window_knowledge", fake_extract)
-    monkeypatch.setattr(baseline, "QwenEngine", lambda model_name: None)
-    monkeypatch.setattr(baseline, "invoke_engine_json", fake_merge)
     stats = baseline.run_baseline_knowledge_mining(conn, run_id="r1")
 
     rows = [(r["title"], json.loads(r["knowledge_json"])) for r in conn.execute(
         "SELECT title, knowledge_json FROM akb_knowledge ORDER BY rowid")]
     assert [(t, k["source"], k.get("window_index")) for t, k in rows] == [
         ("w0", "window", 0), ("w2", "window", 2), ("w3", "window", 3), ("w4", "window", 4), ("w5", "window", 5),
-        ("w0+w2+w3", "merged_3w", None), ("w4+w5", "merged_3w", None),
     ]
-    assert stats == {"total_photos": 50, "windows": 6, "window_knowledge_generated": 5, "merged_knowledge_generated": 2}
+    assert stats == {"total_photos": 50, "windows": 6, "window_knowledge_generated": 5, "merged_knowledge_generated": 0}
 
 
 def test_window_model_reads_topic_text_model(monkeypatch):

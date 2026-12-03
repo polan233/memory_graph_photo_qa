@@ -16,7 +16,6 @@ from mgx.mining.tagging import TAG_KINDS
 
 _WINDOW_SIZE = 10
 _OVERLAP = 2
-_MERGE_WINDOWS = 3
 _MAX_RETRIES = 3
 _RETRY_DELAYS = [1, 2, 4]
 
@@ -51,28 +50,6 @@ Output JSON: {"knowledge": [{"knowledge_title": "...", "knowledge": "...", "phot
 Input:
 <Structured captured memories in the sliding window>
 """
-
-_MERGE_PROMPT = """System instruction:
-You are merging knowledge items derived from 3 overlapping time windows.
-Some items describe the same phenomenon from different perspectives — merge them.
-Others are genuinely distinct — keep them separate.
-
-## Rules
-- If multiple items describe the same phenomenon → output 1 merged item with at most 3 of the most representative photo_ids, not the union of every id
-- If distinct → keep all
-- merged knowledge_title and knowledge should be self-contained and more precise than the originals
-- Prefer concrete numbers and time ranges over vague terms
-- photo_ids must ONLY reuse integer photo_ids from the input items above; never invent new ids like "w1_k1_001"
-
-## Window knowledge
-{window_1_knowledge}
-{window_2_knowledge}
-{window_3_knowledge}
-
-Output JSON: {{"merged_knowledge": [{{"knowledge_title": "...", "knowledge": "...", "photo_ids": [...]}}]}}
-Only output JSON, no markdown.
-"""
-
 
 def _compute_embedding(text: str) -> str | None:
     if not text:
@@ -192,52 +169,6 @@ def _window_knowledge_or_none(window_text: str) -> list[dict] | None:
         return None
 
 
-def _merge_group(group: list[list[dict]]) -> list[dict]:
-    if len(group) == 1:
-        return group[0]
-
-    window_texts = []
-    for j, kg in enumerate(group):
-        window_texts.append(
-            f"Window {j+1}:\n" +
-            "\n".join(
-                f"- [{k.get('knowledge_title','')}] {k.get('knowledge','')} (photo_ids: {k.get('photo_ids', [])})"
-                for k in kg
-            )
-        )
-
-    prompt = _MERGE_PROMPT.format(
-        window_1_knowledge=window_texts[0],
-        window_2_knowledge=window_texts[1] if len(window_texts) > 1 else "N/A",
-        window_3_knowledge=window_texts[2] if len(window_texts) > 2 else "N/A",
-    )
-
-    engine = QwenEngine(model_name=topic_text_model())
-    for attempt in range(_MAX_RETRIES):
-        try:
-            result = invoke_engine_json(engine, prompt, max_retries=1, output_language="zh")
-            data = result.get("json") or {}
-            merged_items = data.get("merged_knowledge") or []
-            if not isinstance(merged_items, list):
-                raise ValueError("merged_knowledge must be a list")
-            return merged_items
-        except Exception:
-            if attempt < _MAX_RETRIES - 1:
-                time.sleep(_RETRY_DELAYS[attempt])
-    # 合并失败 — fallback 直接保留原始 knowledge
-    return [item for kg in group for item in kg]
-
-
-def _merge_window_knowledge(knowledge_groups: list[list[dict]]) -> list[dict]:
-    """Merge knowledge from 3 consecutive windows; groups are independent and merged concurrently."""
-    if not knowledge_groups:
-        return []
-    if len(knowledge_groups) == 1:
-        return knowledge_groups[0]
-    groups = [knowledge_groups[i:i + _MERGE_WINDOWS] for i in range(0, len(knowledge_groups), _MERGE_WINDOWS)]
-    return [item for merged in thread_map(_merge_group, groups) for item in merged]
-
-
 def run_baseline_knowledge_mining(
     graph_conn,
     *,
@@ -301,27 +232,10 @@ def run_baseline_knowledge_mining(
             # 单个窗口失败不影响其他窗口
             continue
 
-    # 4. 跨窗口合并
-    merged_knowledge = _merge_window_knowledge(all_window_knowledge)
-    merged_count = 0
-    for item in merged_knowledge:
-        title = item.get("knowledge_title", "")
-        summary = item.get("knowledge", "")
-        if not title or not summary:
-            continue
-        k_id = f"bl_mrg_{uuid.uuid4().hex[:8]}"
-        confidence = float(item.get("confidence") or 0.7)
-        _insert_baseline_knowledge(
-            graph_conn, k_id, title, summary,
-            {"photo_ids": item.get("photo_ids", [])},
-            confidence, run_id, source="merged_3w",
-        )
-        merged_count += 1
-
     graph_conn.commit()
     return {
         "total_photos": total,
         "windows": len(windows),
         "window_knowledge_generated": sum(len(k) for k in all_window_knowledge),
-        "merged_knowledge_generated": merged_count,
+        "merged_knowledge_generated": 0,
     }
