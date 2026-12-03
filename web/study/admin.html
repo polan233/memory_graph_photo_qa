@@ -18,7 +18,7 @@
       <h2>新建 session</h2>
       <form id="createForm" class="study-form">
         <label>Run
-          <select id="runSelect" required></select>
+          <select id="runSelect" class="js-run" required></select>
         </label>
         <label>参与者编号
           <input id="participantId" type="text" pattern="[A-Za-z0-9_-]{1,32}" maxlength="32" required placeholder="如 P001">
@@ -37,6 +37,38 @@
         <button type="submit">创建</button>
       </form>
       <p id="createError" class="study-error" hidden></p>
+    </section>
+    <section class="study-card">
+      <h2>新建知识打分</h2>
+      <form id="knowledgeForm" class="study-form">
+        <label>Run
+          <select id="knowledgeRun" class="js-run" required></select>
+        </label>
+        <label>参与者编号
+          <input id="knowledgeParticipant" type="text" pattern="[A-Za-z0-9_-]{1,32}" maxlength="32" required placeholder="如 P001">
+        </label>
+        <button type="submit">建知识打分</button>
+      </form>
+      <p id="knowledgeError" class="study-error" hidden></p>
+    </section>
+    <section class="study-card">
+      <h2>知识打分</h2>
+      <div class="study-table-wrap">
+        <table class="study-table">
+          <thead>
+            <tr>
+              <th>参与者</th>
+              <th>Session ID</th>
+              <th>Run</th>
+              <th>状态</th>
+              <th>进度</th>
+              <th>建立时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="knowledgeBody"></tbody>
+        </table>
+      </div>
     </section>
     <section class="study-card">
       <h2>Session 列表</h2>

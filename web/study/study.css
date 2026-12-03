@@ -260,6 +260,44 @@
 .participant .ask-bar { z-index: 30; }
 .participant .ask-bar button:disabled { cursor: wait; }
 
+.participant .person-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.9rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.participant .faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.participant .faces img {
+  width: 96px;
+  height: 120px;
+  object-fit: cover;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.participant .person-card input {
+  width: min(100%, 16rem);
+  font: inherit;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.participant .sentence {
+  font-size: 1.2rem;
+  line-height: 1.75;
+  margin: 0.5rem 0 1rem;
+}
+
+.participant .progress { margin: 0 0 0.75rem; }
+
 @media (max-width: 899px) {
   .participant .answers,
   .participant .rating-grid { grid-template-columns: 1fr; }
