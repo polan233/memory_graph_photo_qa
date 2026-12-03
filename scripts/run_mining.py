@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from mgx.config import DATA_ROOT
 from mgx.mining.orchestrator import run_mining
+from mgx.pipeline.timings import run_timed
 
 
 def main() -> int:
@@ -25,7 +26,12 @@ def main() -> int:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    result = run_mining(args.run_id, graph_db_path=args.graph_db, data_root=args.data_root)
+    result = run_timed(
+        args.run_id,
+        "knowledge_mining",
+        lambda: run_mining(args.run_id, graph_db_path=args.graph_db, data_root=args.data_root),
+        data_root=args.data_root,
+    )
     report = Path(result["graph_db"]).parent / "reports" / "mining.json"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding="utf-8")

@@ -14,6 +14,7 @@ from mgx.mining.orchestrator import run_mining
 from mgx.photo_io.ingest import ingest_run
 from mgx.photo_io.manifest import run_dir
 from mgx.pipeline.phases_face_vlm import run_face_detect, run_vlm_semantics
+from mgx.pipeline.timings import run_timed
 
 DEFAULT_PHASES = (
     "ingest",
@@ -101,7 +102,12 @@ def _run_phases(
                 error=None,
                 data_root=data_root,
             )
-            handler(run_id, data_root=data_root)
+            run_timed(
+                run_id,
+                phase,
+                lambda: handler(run_id, data_root=data_root),
+                data_root=data_root,
+            )
             write_progress(
                 run_id,
                 phase=phase,

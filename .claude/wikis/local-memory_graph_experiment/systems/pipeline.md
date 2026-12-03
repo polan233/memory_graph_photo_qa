@@ -6,7 +6,7 @@
 
 ## Components
 
-`DEFAULT_PHASES`（`mgx/pipeline/runner.py:18`）：
+`DEFAULT_PHASES`（`mgx/pipeline/runner.py:19`）：
 
 1. `ingest` → `ingest_run`
 2. `face_detect` → `run_face_detect`（`mgx/pipeline/phases_face_vlm.py:34`）
@@ -51,14 +51,32 @@ GET /api/runs/<id>/progress
 
 人脸 JSON 缓存在 `cache/faces/<photo_id>.json`，VLM 缓存在 `cache/vlm/<photo_id>.json`（`mgx/vlm/cache.py`，图谱和 baseline 共用），知识挖掘的标签缓存在 `cache/tags/<photo_id>.json`。`MGX_CACHE_ROOT` 非空时，缓存根改到该目录下的 `<run_id>/`。
 
+## 阶段耗时
+
+`progress.json` 仍只写当前阶段、百分比、消息和错误。每次阶段结束另追加一条到 `data/runs/<run_id>/reports/timings.json`（`mgx/pipeline/timings.py`）。同一阶段重跑追加新记录，不覆盖历史。写入先落 `reports/timings.json.tmp`，再 `os.replace` 成 `timings.json`。
+
+一条记录有 `phase`、`started_at`、`ended_at`（UTC）、`duration_s`（阶段函数前后的 `perf_counter` 差，三位小数）、`result`（`ok` 或 `error`）、`error`（失败时是异常文本）、`photo_count`（返回值里没有照片数时为 null）。阶段函数抛错会先记下 `error` 再原样抛出，流水线因此停在该阶段的行为不变。`vlm_semantics` 有缺字段、挖掘内部把 baseline 失败吞掉时，阶段本身仍记 `ok`。
+
+计时挂在入口，不挂在阶段函数内部：
+
+- Web `POST /api/runs/<id>/pipeline` 经 `_run_phases`，五个 `DEFAULT_PHASES` 都记
+- `scripts/ingest_photos.py`、`scripts/build_graph.py`、`scripts/run_mining.py` 各记自己那一段
+- `scripts/run_omniquery_baseline.py` 记 `omniquery_baseline`
+- `scripts/build_ask_index.py` 把建索引和矩阵预热记成一次 `ask_index`
+
+人脸和 VLM 没有单独脚本，只有走流水线时才有记录。挖掘在 `run_mining` 外面记一整段，不拆打标签、巩固、pattern 和图谱滑窗。验收脚本直接调阶段函数，不写这份报告。
+
+`python scripts/report_timings.py --run-id <id>` 打印各阶段最近一次的耗时，以及这些最近一次的合计。
+
 ## File Locations
 
 - `mgx/pipeline/runner.py`
+- `mgx/pipeline/timings.py`、`scripts/report_timings.py`
 - `mgx/pipeline/phases_face_vlm.py`
 - `mgx/vlm/extractor.py`、`mgx/vlm/prompts.py`、`mgx/vlm/cache.py`
 - `mgx/concurrency.py`（`max_workers`、`thread_map`；测试 `tests/test_concurrency.py`）
 - `scripts/build_graph.py`、`scripts/run_mining.py`、`scripts/acceptance_smoke.py`
-- 测试：`tests/test_runner_progress.py`、`tests/test_face_phase_unit.py`、`tests/test_vlm_extractor.py`、`tests/test_llm_backoff.py`
+- 测试：`tests/test_runner_progress.py`、`tests/test_pipeline_timings.py`、`tests/test_face_phase_unit.py`、`tests/test_vlm_extractor.py`、`tests/test_llm_backoff.py`
 
 ## Error Handling
 

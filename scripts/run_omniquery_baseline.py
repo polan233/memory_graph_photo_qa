@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 from mgx.baseline.runner import run_omniquery_baseline
 from mgx.config import DATA_ROOT
 from mgx.llm import QwenEngine, invoke_engine_json, topic_text_model
+from mgx.pipeline.timings import run_timed
 
 
 def main() -> int:
@@ -36,12 +37,17 @@ def main() -> int:
     def invoke_text(prompt):
         return invoke_engine_json(engine(text_model), prompt)
 
-    result = run_omniquery_baseline(
+    result = run_timed(
         args.run_id,
+        "omniquery_baseline",
+        lambda: run_omniquery_baseline(
+            args.run_id,
+            data_root=args.data_root,
+            info_only=args.info_only,
+            invoke_text=invoke_text,
+            limit=args.limit,
+        ),
         data_root=args.data_root,
-        info_only=args.info_only,
-        invoke_text=invoke_text,
-        limit=args.limit,
     )
     print(
         f"run_id={result['run_id']} photos={result['photo_count']} contexts={result['context_count']} "

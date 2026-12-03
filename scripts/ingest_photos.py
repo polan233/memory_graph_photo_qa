@@ -15,6 +15,7 @@ from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
 from mgx.photo_io.ingest import ingest_run
 from mgx.photo_io.manifest import create_run
 from mgx.photo_io.scan import scan_photos
+from mgx.pipeline.timings import run_timed
 
 
 def main() -> int:
@@ -41,7 +42,12 @@ def main() -> int:
         return 1
 
     run_id = create_run(paths, data_root=args.data_root)
-    result = ingest_run(run_id, data_root=args.data_root)
+    result = run_timed(
+        run_id,
+        "ingest",
+        lambda: ingest_run(run_id, data_root=args.data_root),
+        data_root=args.data_root,
+    )
     print(f"run_id={run_id} photo_count={result['photo_count']} run_db={result['run_db']}")
     return 0
 

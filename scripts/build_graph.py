@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 
 from mgx.config import DATA_ROOT
 from mgx.graph.repository import build_graph_for_run
+from mgx.pipeline.timings import run_timed
 
 
 def main() -> int:
@@ -21,7 +22,12 @@ def main() -> int:
     parser.add_argument("--data-root", type=Path, default=DATA_ROOT)
     args = parser.parse_args()
 
-    result = build_graph_for_run(args.run_id, data_root=args.data_root)
+    result = run_timed(
+        args.run_id,
+        "build_graph",
+        lambda: build_graph_for_run(args.run_id, data_root=args.data_root),
+        data_root=args.data_root,
+    )
     print(
         f"run_id={result['run_id']} nodes={result['node_count']} edges={result['edge_count']} "
         f"object_edges={result['object_edge_count']} graph_db={result['db_path']}"
