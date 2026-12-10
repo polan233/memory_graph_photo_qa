@@ -246,7 +246,7 @@ async def run_per_seed_phase(graph_db_path: str, max_concurrency: int = 5, verbo
     conn.row_factory = __import__('sqlite3').Row
     try:
         total = conn.execute("SELECT COUNT(*) FROM nodes WHERE type='memory'").fetchone()[0]
-        seeds = select_seeds(conn, total_photos=total, min_seed_coverage=2, max_seed_coverage_ratio=0.9)
+        seeds = select_seeds(conn, total_photos=total, min_seed_coverage=2, max_seed_coverage_ratio=0.5)
         tier1 = [s for s in seeds if s["tier"] == 1]
         tier2 = [s for s in seeds if s["tier"] == 2]
         photo_index, entity_index = build_photo_entity_index(conn)

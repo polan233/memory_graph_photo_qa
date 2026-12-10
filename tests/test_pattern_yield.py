@@ -34,15 +34,15 @@ def test_raw_findings_are_paged_and_compact():
                 "photo_text": "x" * 5000,
             }],
         }
-        for i in range(10)
+        for i in range(20)
     ]
     page = _get_raw_findings(seeds, {"offset": 0, "limit": 20})
-    assert page["total_seeds"] == 10
-    assert page["limit"] == 8
-    assert page["next_offset"] == 8
-    assert len(page["findings"]) == 8
+    assert page["total_seeds"] == 20
+    assert page["limit"] == 16
+    assert page["next_offset"] == 16
+    assert len(page["findings"]) == 16
     assert "photo_text" not in page["findings"][0]["findings"][0]
-    assert _get_raw_findings(seeds, {"offset": 8})["next_offset"] is None
+    assert _get_raw_findings(seeds, {"offset": 16})["next_offset"] is None
 
 
 def test_evolving_sweep_asks_for_20_pairs():
