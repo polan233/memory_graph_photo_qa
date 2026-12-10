@@ -77,4 +77,7 @@ def run_mining(
         "baseline_count": _count(conn, "baseline"),
     }
     conn.close()
+
+    from mgx.mining.triple import _write_report_json
+    _write_report_json(str(graph_path), "mining.json", result)
     return result

@@ -95,3 +95,11 @@ def test_baseline_failure_does_not_block_triple(monkeypatch, tmp_graph):
     assert result["pattern_count"] == 1
     assert result["baseline_count"] == 0
     assert "baseline down" in result["baseline"]["error"]
+
+
+def test_write_report_json(tmp_path):
+    from mgx.mining.triple import _write_report_json
+    db = tmp_path / "graph.db"
+    db.touch()
+    _write_report_json(str(db), "x.json", {"a": 1})
+    assert json.loads((tmp_path / "reports" / "x.json").read_text()) == {"a": 1}

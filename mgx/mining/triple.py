@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 from mgx.mining.agents.ContextualPatternMiningAgent.per_seed_agent import run_per_seed_phase
@@ -13,6 +15,14 @@ from mgx.mining.agents.StablePatternMiningAgent.stable_pattern_mining_agent impo
 from mgx.mining.knowledge.plain_text import rewrite_pattern_text
 
 logger = logging.getLogger(__name__)
+
+
+def _write_report_json(graph_db_path: str, name: str, data) -> None:
+    reports = Path(graph_db_path).parent / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    tmp = reports / f".{name}.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(reports / name)
 
 
 def _collect_patterns(graph_conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -48,6 +58,11 @@ def run_triple_pattern_mining(graph_db_path: str) -> dict[str, Any]:
         import asyncio
 
         raw_findings = asyncio.run(run_per_seed_phase(graph_db_path, max_concurrency=5, verbose=False))
+        _write_report_json(graph_db_path, "contextual_raw_findings.json", {
+            "seeds_with_findings": len(raw_findings),
+            "total_findings": sum(len(r.get("findings", [])) for r in raw_findings),
+            "findings": raw_findings,
+        })
         results["contextual"] = ContextualSynthesisAgent(graph_db_path, raw_findings, verbose=False).run()
     except Exception:
         logger.exception("contextual pattern mining failed")
