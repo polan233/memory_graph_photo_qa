@@ -18,9 +18,16 @@ def test_scans_read_canonical_tags_and_face_clusters(tagged_graph):
 
 def test_cross_analyze_new_sources(tagged_graph):
     top = _cross_analyze(tagged_graph, {"dim_a": "person", "dim_b": "location_ai_type"})["top_pairs"]
-    assert top[0] == {"dim_a_val": "人物#1", "dim_b_val": "火锅店", "count": 2}
+    assert top[0] == {"dim_a_val": "人物#1", "dim_b_val": "火锅店", "count": 2, "unique_photos": 2}
     top = _cross_analyze(tagged_graph, {"dim_a": "fuzzy_time", "dim_b": "event"})["top_pairs"]
-    assert top[0] == {"dim_a_val": "夏季", "dim_b_val": "聚餐", "count": 2}
+    assert top[0] == {"dim_a_val": "夏季", "dim_b_val": "聚餐", "count": 2, "unique_photos": 2}
+
+
+def test_cross_analyze_unique_photos(tagged_graph):
+    res = _cross_analyze(tagged_graph, {"dim_a": "person", "dim_b": "location_ai_type"})
+    top = res["top_pairs"][0]
+    assert top["unique_photos"] >= 1
+    assert top["count"] >= top["unique_photos"]
 
 
 def test_prompt_has_no_human_alias_wording():
