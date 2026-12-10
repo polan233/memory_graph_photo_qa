@@ -59,8 +59,8 @@ Only explore these {pair_count} segment pairs, ignore others:
 
 {pair_list}
 
-For each pair: call compare_segments(A, B, "location_alias") + compare_segments(A, B, "ai_event").
-If >=2 dimensions show >50% change -> output_evolving_pattern.
+For each pair: call compare_segments(A, B, "location_alias") + compare_segments(A, B, "ai_event") + compare_segments(A, B, "fuzzy_time").
+If any single dimension shows >50% change, or >=2 dimensions each show >30% change -> output_evolving_pattern.
 If no significant change -> mark "no change" and continue.
 Before each output, self-check: every percentage in summary must come from THIS window pair's compare_segments results (never reuse numbers from other windows); any "合计" figure must equal the sum of the listed items, otherwise drop the 合计.
 After all {pair_count} pairs explored, provide self-checklist and stop.
