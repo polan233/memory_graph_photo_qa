@@ -102,4 +102,5 @@ Agent: 其他交叉组合无显著集中。结束。
 - **不凑数、不重复**：数据不支持时果断跳过，不输出内容几乎相同的 pattern
 - **结束前覆盖**：城市、事件标签、季节里集中度靠前的项，以及 suggest_stable_exploration_plan 给出的交叉对，都要看过。有明确集中就输出，不要在只扫完全局后就停
 - **终止条件**：所有维度都充分探索、无新发现有价值的规律后结束
+- **计数口径**：cross_analyze 返回的 count 是（照片×标签）对计数（一张有多个相关标签的照片会被计多次），不等于照片数；照片数以同行的 unique_photos 为准。scan_activity_clusters 的 count 是标签出现次数（记录条数），同样不等于照片数。summary 写「N 张照片」只能引用 unique_photos；写「N 条记录」才能用聚类 count，且比例必须分子分母同口径。
 """ + "\n\n" + PARTICIPANT_TEXT_RULE
