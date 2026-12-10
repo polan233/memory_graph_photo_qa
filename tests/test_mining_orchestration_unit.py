@@ -103,3 +103,39 @@ def test_write_report_json(tmp_path):
     db.touch()
     _write_report_json(str(db), "x.json", {"a": 1})
     assert json.loads((tmp_path / "reports" / "x.json").read_text()) == {"a": 1}
+
+
+def test_collect_patterns_since(tmp_graph):
+    from datetime import datetime, timezone
+    from mgx.mining.triple import _collect_patterns
+    conn = connect_graph_db(tmp_graph)
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute("INSERT INTO akb_knowledge (id, knowledge_type, title, summary, knowledge_json, created_at) VALUES ('old1', 'pattern', 't', 's', '{}', '2000-01-01T00:00:00+00:00')")
+    conn.execute("INSERT INTO akb_knowledge (id, knowledge_type, title, summary, knowledge_json, created_at) VALUES ('new1', 'pattern', 't', 's', '{}', ?)", (now,))
+    conn.commit()
+    out = _collect_patterns(conn, since=now)
+    assert len(out) == 1
+    conn.close()
+
+
+def test_merge_patterns_dedupes_same_batch(tmp_graph):
+    # 两条 title 完全相同的同 source 新 pattern → 只留高 confidence 那条
+    from mgx.mining.agents.PatternConsolidationAgent.agent import merge_patterns
+    new = [
+        {"title": "傍晚拍日落", "summary": "a", "confidence": 0.9, "knowledge_json": {"source": "contextual"}},
+        {"title": "傍晚拍日落", "summary": "b", "confidence": 0.6, "knowledge_json": {"source": "contextual"}},
+    ]
+    with connect_graph_db(tmp_graph) as conn:
+        stats = merge_patterns(conn, new)
+    assert stats["deduped"] == 1 and stats["new"] == 1
+
+
+def test_merge_patterns_person_guard(tmp_graph):
+    # 人物不同即便相似也不合并：用注入式 sim 验证守护逻辑
+    from mgx.mining.agents.PatternConsolidationAgent.agent import _dedupe_new_patterns
+    new = [
+        {"title": "与人物#3泡温泉", "summary": "x", "confidence": 0.9, "knowledge_json": {"source": "contextual"}},
+        {"title": "与人物#5泡温泉", "summary": "y", "confidence": 0.6, "knowledge_json": {"source": "contextual"}},
+    ]
+    kept, dropped = _dedupe_new_patterns(new, sim_fn=lambda a, b: 0.99)
+    assert dropped == set() and len(kept) == 2

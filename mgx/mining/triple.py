@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,12 +26,12 @@ def _write_report_json(graph_db_path: str, name: str, data) -> None:
     tmp.replace(reports / name)
 
 
-def _collect_patterns(graph_conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """读取本轮 agent 写入的最新 patterns (created_at 最近 60 秒内)。"""
+def _collect_patterns(graph_conn: sqlite3.Connection, *, since: str) -> list[dict[str, Any]]:
+    """读取本轮 agent 写入的 patterns（created_at 不早于 since，ISO 格式字符串比较）。"""
     rows = graph_conn.execute(
         "SELECT title, summary, knowledge_json, confidence FROM akb_knowledge "
-        "WHERE knowledge_type='pattern' "
-        "AND created_at >= datetime('now', '-60 seconds')"
+        "WHERE knowledge_type='pattern' AND created_at >= ?",
+        (since,),
     ).fetchall()
     return [
         {
@@ -44,6 +45,7 @@ def _collect_patterns(graph_conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def run_triple_pattern_mining(graph_db_path: str) -> dict[str, Any]:
+    mining_started = datetime.now(timezone.utc).isoformat()
     results = {"stable": None, "contextual": None, "evolving": None}
     new_patterns: list[dict[str, Any]] = []
 
@@ -83,7 +85,7 @@ def run_triple_pattern_mining(graph_db_path: str) -> dict[str, Any]:
 
         with connect_graph_db(graph_db_path) as graph_conn:
             graph_conn.row_factory = sqlite3.Row
-            new_patterns = _collect_patterns(graph_conn)
+            new_patterns = _collect_patterns(graph_conn, since=mining_started)
             cons = PatternConsolidationAgent(graph_db_path)
             stats = cons.merge(new_patterns)
     except Exception:
