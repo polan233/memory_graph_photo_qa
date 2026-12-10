@@ -21,7 +21,9 @@ def _person_ids(text: str) -> set:
 
 def _dedupe_new_patterns(new_patterns, *, threshold: float = 0.88, sim_fn=None):
     """同批新 pattern 内去重：同 source + 标题 embedding 相似 ≥ threshold 时保留 confidence 高者。
-    双方提及的人物集合不同（人物#N 不一致）时永不合并。sim_fn 可注入（测试用），默认标题向量余弦。"""
+    双方提及的人物集合不同（人物#N 不一致）时永不合并。sim_fn 可注入（测试用），默认标题向量余弦。
+    贪心非传递语义：若 A~B、B~C 而 A!~C，则 B 被 drop 而 C 保留，结果依赖 confidence 排序。
+    同批阈值 0.88 低于新旧合并阈值 0.92 是有意选择：同批重复应更积极地合并。"""
     if len(new_patterns) < 2:
         return list(range(len(new_patterns))), set()
     embs = embed_texts([p["title"] for p in new_patterns]) if sim_fn is None else None

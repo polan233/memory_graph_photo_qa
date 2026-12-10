@@ -128,6 +128,12 @@ def test_merge_patterns_dedupes_same_batch(tmp_graph):
     with connect_graph_db(tmp_graph) as conn:
         stats = merge_patterns(conn, new)
     assert stats["deduped"] == 1 and stats["new"] == 1
+    with connect_graph_db(tmp_graph) as conn:
+        rows = conn.execute(
+            "SELECT summary, confidence FROM akb_knowledge WHERE knowledge_type='pattern'"
+        ).fetchall()
+    assert len(rows) == 1
+    assert rows[0][0] == "a" and abs(rows[0][1] - 0.9) < 1e-6
 
 
 def test_merge_patterns_person_guard(tmp_graph):

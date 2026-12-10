@@ -37,7 +37,7 @@ def _collect_patterns(graph_conn: sqlite3.Connection, *, since: str) -> list[dic
         {
             "title": r[0],
             "summary": r[1],
-            "knowledge_json": __import__("json").loads(r[2]) if isinstance(r[2], str) else r[2],
+            "knowledge_json": json.loads(r[2]) if isinstance(r[2], str) else r[2],
             "confidence": float(r[3]) if r[3] is not None else 0.5,
         }
         for r in rows
@@ -90,7 +90,7 @@ def run_triple_pattern_mining(graph_db_path: str) -> dict[str, Any]:
             stats = cons.merge(new_patterns)
     except Exception:
         logger.exception("pattern consolidation failed")
-        stats = {"merged": 0, "new": 0, "superseded": 0, "kept": 0}
+        stats = {"merged": 0, "new": 0, "superseded": 0, "kept": 0, "deduped": 0}
 
     plain = rewrite_pattern_text(graph_db_path)
     return {"results": results, "consolidation": stats, "plain_text": plain}
