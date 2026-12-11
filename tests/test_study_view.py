@@ -32,7 +32,7 @@ def test_participant_page_hides_retrieved_photo_counts():
 
 def test_build_display_is_blind_and_uses_run_db():
     d = view.build_display(PANEL, META, "run1")
-    assert d["photos"][0] == {"photo_id": 1, "url": "/media/run1/photo/1", "time": "2024:05:01 10:00:00", "location": "RUNDB上海", "cited": True}
+    assert d["photos"][0] == {"photo_id": 1, "url": "/media/run1/photo/1", "thumb_url": "/media/run1/thumb/1", "time": "2024:05:01 10:00:00", "location": "RUNDB上海", "cited": True}
     assert d["photos"][1]["cited"] is False and d["knowledge_count"] == 1 and d["failed"] is False
     text = json.dumps(d, ensure_ascii=False)
     assert not any(word in text for word in BANNED)

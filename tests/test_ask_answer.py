@@ -20,7 +20,7 @@ def test_build_prompt_lists_photos_and_knowledge():
     assert "（无图像）" not in prompt
     assert "[K2] 爱聚会：周末聚会" in prompt
     assert prompt.rstrip().endswith("问题：我喝过咖啡吗")
-    assert "先用一句话直接回答" in prompt
+    assert "先用一段话说结论" in prompt
     assert "与问题相关的记忆尽量说全" in prompt
     assert "逐一列出每一次或每一项" in prompt
     assert "同一件事发生在不同时间的照片也要考虑进去" in prompt
@@ -77,7 +77,7 @@ def test_answer_model_defaults_to_flash_without_thinking(monkeypatch):
             seen["thinking"] = enable_thinking
 
     monkeypatch.setattr("mgx.ask.answer.QwenEngine", Engine)
-    monkeypatch.setattr("mgx.ask.answer.invoke_text_with_backoff", lambda engine, prompt, image=None: "ok")
+    monkeypatch.setattr("mgx.ask.answer.invoke_text_with_backoff", lambda engine, prompt, image=None, **kwargs: "ok")
     assert default_generate("p", []) == "ok"
     assert seen == {"model": "qwen3.8-flash", "thinking": False}
     monkeypatch.setenv("MGX_ASK_ANSWER_MODEL", "answer-x")

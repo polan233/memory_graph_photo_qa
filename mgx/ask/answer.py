@@ -20,11 +20,12 @@ _SEVERAL_PEOPLE = "几位常一起出现的人"
 
 ANSWER_PROMPT = """你是用户的个人照片记忆助手。下面是检索到的照片文字和知识，其中可能有和问题无关的内容。每张照片一行，依次是编号、时间、地点、描述，没有附带图像。
 
-先用一句话直接回答。
-再把检索结果中与问题相关的记忆尽量说全。问「几次」「哪些」「都有谁」时，逐一列出每一次或每一项，带上时间、地点和照片引用；同一件事发生在不同时间的照片也要考虑进去。
-- 每个具体说法后标依据：[P照片编号] 或 [K知识编号]。每个编号单独一个方括号，例如 [P12][P15]，不要写成 [P12, P15]。能用照片佐证的尽量引用照片。
+先用一段话说结论：直接回答问题本身（有没有、几次、是什么），不超过两句。
+然后写「具体证据：」，用扁平的一级条目列出与问题相关的记忆，一条一件事、一行说完（时间、地点、内容、引用）。不要嵌套子列表，不要小节标题，不要多级缩进。同一件事发生在不同时间的照片也要考虑进去。
+- 每个具体说法后标依据：[P照片编号] 或 [K知识编号]。每个编号单独一个方括号，例如 [P12][P15]，不要写成 [P12, P15]。优先引用照片；只有当某条知识提供了照片给不出的归纳（如总量、习惯、变化趋势）时才引用知识。
 - 不要写「人物#数字」这类编号。提到人时用「一位常一起出现的朋友」「几位同伴」这类说法；照片描述里有的外貌或关系可以用。
-- 与问题无关的照片和知识不写、不引用。证据不足就明说不确定，不编造，不用无关内容凑数。
+- 严格限定在所问范围：与问题不直接相关的内容不写、不引用（例如问的是用户自己的事物时，不写他人的或宠物的）。证据不足就明说不确定，不编造，不用无关内容凑数。
+- 照片描述是机器生成的，可能生硬或有误，转述成自然的话再说；拿不准的细节用「可能」「疑似」。
 - 篇幅随问题需要：简单的是非或单一事实问题仍然简短；需要列举时可以用简短的条目列表。全文一般不超过 500 字，不要寒暄和收尾总结。
 
 照片：
@@ -99,9 +100,13 @@ def parse_citations(answer: str, photos: list[dict], knowledge: list[dict]) -> t
     return cited_photos, cited_knowledge
 
 
+ANSWER_TEMPERATURE = float(os.getenv("MGX_ASK_ANSWER_TEMPERATURE", "0.3"))
+
+
 def default_generate(prompt: str, images: list[str]) -> Optional[str]:
     return invoke_text_with_backoff(
-        QwenEngine(model_name=ask_answer_model(), enable_thinking=False), prompt, image=images or None
+        QwenEngine(model_name=ask_answer_model(), enable_thinking=False), prompt, image=images or None,
+        temperature=ANSWER_TEMPERATURE,
     )
 
 

@@ -132,6 +132,7 @@ def _invoke_with_backoff(
     max_delay: float,
     max_wait: float,
     sleep: Callable[[float], None],
+    temperature: float | None = None,
 ) -> Optional[Any]:
     """`parse(reply)`, or None after `max_attempts` failures; content-filter and client config errors are not retried."""
     from openai import AuthenticationError, BadRequestError, NotFoundError, PermissionDeniedError
@@ -141,7 +142,10 @@ def _invoke_with_backoff(
     waited = 0.0
     for attempt in range(max_attempts):
         try:
-            parsed = parse(engine.generate(prompt_text, image=image))
+            if temperature is not None:
+                parsed = parse(engine.generate(prompt_text, image=image, temperature=temperature))
+            else:
+                parsed = parse(engine.generate(prompt_text, image=image))
         except (NotFoundError, AuthenticationError, PermissionDeniedError, BadRequestError):
             return None
         except Exception as exc:
@@ -189,10 +193,11 @@ def invoke_text_with_backoff(
     max_delay: float = 60.0,
     max_wait: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
+    temperature: float | None = None,
 ) -> Optional[str]:
     """Raw reply of the first successful call (empty string included), or None after `max_attempts` failures."""
     return _invoke_with_backoff(
         engine, prompt_text, lambda reply: reply,
         image=image, max_attempts=max_attempts, base_delay=base_delay, max_delay=max_delay,
-        max_wait=max_wait, sleep=sleep,
+        max_wait=max_wait, sleep=sleep, temperature=temperature,
     )
