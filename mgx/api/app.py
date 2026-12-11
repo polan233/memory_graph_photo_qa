@@ -13,6 +13,7 @@ from mgx.api.study import study_bp
 from mgx.ask.service import ask
 from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
 from mgx.media.face_crop import face_jpeg_bytes
+from mgx.media.thumbs import thumb_path
 from mgx.graph.viz import expand_graph, graph_stats
 from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import create_run, load_manifest, run_dir, runs_root
@@ -337,6 +338,18 @@ def create_app(*, data_root: Path | None = None) -> Flask:
         if not path.is_file():
             return jsonify({"error": "file missing"}), 404
         return send_file(path)
+
+    @app.get("/media/<run_id>/thumb/<int:photo_id>")
+    def media_thumb(run_id: str, photo_id: int):
+        row = _photo_row(run_id, photo_id, _data_root())
+        if row is None:
+            return jsonify({"error": "photo not found"}), 404
+        path = Path(row["jpeg_path"] or row["path"])
+        if not path.is_file():
+            return jsonify({"error": "file missing"}), 404
+        size = request.args.get("s", default=480, type=int)
+        cache = run_dir(run_id, data_root=_data_root()) / "cache" / "thumbs"
+        return send_file(thumb_path(path, cache, size))
 
     @app.get("/media/<run_id>/face/<int:unit_id>")
     def media_face(run_id: str, unit_id: int):

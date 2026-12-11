@@ -328,7 +328,7 @@
     const fig = el("figure", photo.cited ? "cited" : "");
     fig.dataset.ref = ref;
     const img = document.createElement("img");
-    img.src = photo.url;
+    img.src = photo.thumb_url || (photo.url ? photo.url.replace("/photo/", "/thumb/") : photo.url);
     img.alt = ref;
     img.loading = "lazy";
     const cap = document.createElement("figcaption");

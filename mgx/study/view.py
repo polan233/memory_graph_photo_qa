@@ -51,6 +51,7 @@ def build_display(panel: dict, meta: dict[int, dict | None], run_id: str) -> dic
             {
                 "photo_id": photo_id,
                 "url": f"/media/{run_id}/photo/{photo_id}",
+                "thumb_url": f"/media/{run_id}/thumb/{photo_id}",
                 "time": row.get("time"),
                 "location": row.get("location"),
                 "cited": photo_id in cited,
