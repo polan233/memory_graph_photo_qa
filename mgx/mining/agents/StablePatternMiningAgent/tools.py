@@ -428,17 +428,19 @@ def _cross_analyze(conn: sqlite3.Connection, args: dict) -> dict:
         map_b.setdefault(d["photo_id"], []).append(d["val"])
 
     pair_counts: Counter = Counter()
+    pair_photos: dict[tuple, set] = {}
     for pid in set(map_a) & set(map_b):
         for va in map_a[pid]:
             for vb in map_b[pid]:
                 pair_counts[(va, vb)] += 1
+                pair_photos.setdefault((va, vb), set()).add(pid)
 
     table = [
-        {"dim_a_val": va, "dim_b_val": vb, "count": c}
+        {"dim_a_val": va, "dim_b_val": vb, "count": c, "unique_photos": len(pair_photos[(va, vb)])}
         for (va, vb), c in pair_counts.most_common(200)
     ]
     top_pairs = [
-        {"dim_a_val": va, "dim_b_val": vb, "count": c}
+        {"dim_a_val": va, "dim_b_val": vb, "count": c, "unique_photos": len(pair_photos[(va, vb)])}
         for (va, vb), c in pair_counts.most_common(20)
     ]
 

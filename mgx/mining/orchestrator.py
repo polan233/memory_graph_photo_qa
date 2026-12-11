@@ -17,7 +17,7 @@ from mgx.mining.face_units import sync_face_units
 from mgx.mining.knowledge.baseline import run_baseline_knowledge_mining
 from mgx.mining.segments import segment_report
 from mgx.mining.tagging import generate_tags
-from mgx.mining.triple import run_triple_pattern_mining
+from mgx.mining.triple import _write_report_json, run_triple_pattern_mining
 from mgx.photo_io.manifest import run_dir
 
 logger = logging.getLogger(__name__)
@@ -77,4 +77,6 @@ def run_mining(
         "baseline_count": _count(conn, "baseline"),
     }
     conn.close()
+
+    _write_report_json(str(graph_path), "mining.json", result)
     return result

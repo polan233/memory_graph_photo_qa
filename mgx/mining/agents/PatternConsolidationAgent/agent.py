@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import json, sqlite3
+import json, re, sqlite3
 from typing import Any
 
 from mgx.graph.common import embed_texts
@@ -13,6 +13,45 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
+
+
+def _person_ids(text: str) -> set:
+    return set(re.findall(r"人物#\d+", text or ""))
+
+
+def _dedupe_new_patterns(new_patterns, *, threshold: float = 0.88, sim_fn=None):
+    """同批新 pattern 内去重：同 source + 标题 embedding 相似 ≥ threshold 时保留 confidence 高者。
+    双方提及的人物集合不同（人物#N 不一致）时永不合并。sim_fn 可注入（测试用），默认标题向量余弦。
+    贪心非传递语义：若 A~B、B~C 而 A!~C，则 B 被 drop 而 C 保留，结果依赖 confidence 排序。
+    同批阈值 0.88 低于新旧合并阈值 0.92 是有意选择：同批重复应更积极地合并。"""
+    if len(new_patterns) < 2:
+        return list(range(len(new_patterns))), set()
+    embs = embed_texts([p["title"] for p in new_patterns]) if sim_fn is None else None
+
+    def sim(i, j):
+        return sim_fn(i, j) if sim_fn else _cosine_similarity(embs[i], embs[j])
+
+    order = sorted(range(len(new_patterns)),
+                   key=lambda i: -(float(new_patterns[i].get("confidence") or 0.5)))
+    kept, dropped = [], set()
+    for i in order:
+        if i in dropped:
+            continue
+        ki = new_patterns[i].get("knowledge_json", {}) or {}
+        persons_i = _person_ids(new_patterns[i].get("title", "") + " " + new_patterns[i].get("summary", ""))
+        for j in order:
+            if j == i or j in dropped:
+                continue
+            kj = new_patterns[j].get("knowledge_json", {}) or {}
+            if kj.get("source", "") != ki.get("source", ""):
+                continue
+            persons_j = _person_ids(new_patterns[j].get("title", "") + " " + new_patterns[j].get("summary", ""))
+            if persons_i and persons_j and persons_i != persons_j:
+                continue
+            if sim(i, j) >= threshold:
+                dropped.add(j)
+        kept.append(i)
+    return kept, dropped
 
 
 def _load_existing_patterns(graph_conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -61,25 +100,31 @@ def merge_patterns(
         similarity_threshold: 嵌入相似度阈值
 
     Returns:
-        {"merged": N, "new": M, "superseded": K, "kept": J}
+        {"merged": N, "new": M, "superseded": K, "kept": J, "deduped": D}
     """
     existing = _load_existing_patterns(graph_conn)
 
     # 对所有新旧 patterns 生成 embedding
     all_titles = [p["title"] for p in existing] + [p["title"] for p in new_patterns]
     if not all_titles:
-        return {"merged": 0, "new": 0, "superseded": 0, "kept": 0}
+        return {"merged": 0, "new": 0, "superseded": 0, "kept": 0, "deduped": 0}
 
     all_embeddings = embed_texts(all_titles)
     existing_embs = all_embeddings[:len(existing)]
     new_embs = all_embeddings[len(existing):]
+
+    # 同批新 pattern 先去重（复用 new_embs，不再重复 embedding）
+    kept_idx, dropped = _dedupe_new_patterns(
+        new_patterns, sim_fn=lambda i, j: _cosine_similarity(new_embs[i], new_embs[j])
+    )
 
     merged = 0
     superseded = 0
     new_count = 0
     used_new = set()
 
-    for i, new_p in enumerate(new_patterns):
+    for i in kept_idx:
+        new_p = new_patterns[i]
         best_sim = 0.0
         best_j = -1
         for j, old_p in enumerate(existing):
@@ -109,15 +154,15 @@ def merge_patterns(
             used_new.add(i)
 
     # 插入全新的 patterns
-    for i, new_p in enumerate(new_patterns):
+    for i in kept_idx:
         if i not in used_new:
-            _insert_pattern(graph_conn, new_p)
+            _insert_pattern(graph_conn, new_patterns[i])
             new_count += 1
 
     # 旧 patterns 无对应新的 → 保留
     kept = len(existing)
 
-    return {"merged": merged, "new": new_count, "superseded": superseded, "kept": kept}
+    return {"merged": merged, "new": new_count, "superseded": superseded, "kept": kept, "deduped": len(dropped)}
 
 
 class PatternConsolidationAgent:

@@ -205,6 +205,7 @@ Phase 5: 自检终止
 - `observed_ratio` 格式固定为"X%（N/M）"——百分比 + 分子/分母，**禁止**使用 Lift 值或其他统计量
 - 小样本（2-3张）：`observed_ratio` 可填 "N/M 一致"、"证据一致但样本小" 等定性描述
 - 禁止"经常""多次""数次""若干""频繁""大量"等模糊词
+- **计数口径**：cross_analyze 的 count 是（照片×标签）对计数，不等于照片数。summary 与 observed_ratio 中「N 张照片」只能引用 unique_photos 或 seed 的 photo_count；把对计数当照片数属于事实错误。
 
 ### 去重标准
 两个 raw findings 可以合并的条件：

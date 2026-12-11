@@ -30,7 +30,7 @@ Pattern agent 走 claude-agent-sdk，环境变量把 Anthropic 兼容接口指�
 
 `location` 与 `event` 是同一次文本调用，模型 `MGX_VLM_MODEL`，不传图片，走 `invoke_json_with_backoff`。结果缓存在 `cache/tags/<photo_id>.json`，缓存里同时存四个输入字段，输入变了就重新打标签。回复里缺 `location` 或 `event` 任一个键都算失败。10 次都失败时这张照片本次只有 `time` 标签，不写缓存，下次挖掘重试。OCR 文字只帮模型认场所和活动，不单独成标签。
 
-合并：同 kind 内 embedding 相似度高于 0.85 的标签作为候选，LLM 确认后写入 `consolidated_entities`。人脸聚类按照片数从多到少命名「人物#1」「人物#2」……；没有人物别名，读人物的地方都读人脸聚类。
+合并：同 kind 内 embedding 相似度高于 0.80 的标签作为候选，LLM 确认后写入 `consolidated_entities`。人脸聚类按照片数从多到少命名「人物#1」「人物#2」……；没有人物别名，读人物的地方都读人脸聚类。
 
 ### 计数与维度
 

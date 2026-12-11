@@ -68,6 +68,7 @@ Contextual Pattern 回答的是：**「在什么情况下，这个人通常会�
   - **仅有 2-3 张照片但证据一致 → 0.40-0.55，此时 `strength` 可填 "小样本（2/2=100%）" 或不带百分比的定性描述如 "样本小但高度一致"**
 - 大样本必须有具体数字：`strength` 格式为 "62.5%（25/40）"
 - 小样本（≤3张）定性也可：`strength` 可为 "2/2 一致"、"证据一致但样本小"
+- 若种子覆盖照片数大于你实际看到的证据照片数（最多 12 张），`strength` 必须标注「采样12张」，如「83.3%（10/12，采样12张）」；种子 ≤12 张时按全量正常书写。
 - 没有任何规律时返回空: `{{"findings": []}}`
 
 返回 JSON:
@@ -245,7 +246,7 @@ async def run_per_seed_phase(graph_db_path: str, max_concurrency: int = 5, verbo
     conn.row_factory = __import__('sqlite3').Row
     try:
         total = conn.execute("SELECT COUNT(*) FROM nodes WHERE type='memory'").fetchone()[0]
-        seeds = select_seeds(conn, total_photos=total, min_seed_coverage=2, max_seed_coverage_ratio=0.9)
+        seeds = select_seeds(conn, total_photos=total, min_seed_coverage=2, max_seed_coverage_ratio=0.5)
         tier1 = [s for s in seeds if s["tier"] == 1]
         tier2 = [s for s in seeds if s["tier"] == 2]
         photo_index, entity_index = build_photo_entity_index(conn)

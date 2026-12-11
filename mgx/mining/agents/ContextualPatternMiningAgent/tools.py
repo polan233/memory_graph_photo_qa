@@ -69,7 +69,7 @@ _FINDING_KEYS = (
     "title", "condition_dim", "condition_value", "action_dim", "action_value",
     "strength", "summary", "confidence",
 )
-_RAW_PAGE_SIZE = 8
+_RAW_PAGE_SIZE = 16
 
 
 def _compact_seed(seed: dict) -> dict:

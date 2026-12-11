@@ -19,7 +19,7 @@ def run_full_consolidation(
     *,
     face_threshold: float = 0.75,
     object_threshold: float = 0.80,
-    text_threshold: float = 0.85,
+    text_threshold: float = 0.80,
 ) -> dict[str, int]:
     """
     Run all three consolidation steps (face / text objects / text alias) and write consolidated_entities.
