@@ -11,7 +11,7 @@ from flask import Blueprint, current_app, jsonify, request, send_file, send_from
 
 from mgx.ask.service import ask
 from mgx.photo_io.manifest import load_manifest, run_dir, runs_root
-from mgx.study import knowledge_store, store
+from mgx.study import knowledge_store, run_labels, store
 from mgx.study.assign import assign_slots
 from mgx.study.export import export_zip, rating_rows, ratings_csv
 from mgx.study.knowledge_export import rating_rows as knowledge_rating_rows
@@ -156,6 +156,7 @@ def rubric():
 def study_runs():
     root = _root()
     base = runs_root(root)
+    labels = run_labels.load_labels(root)
     runs = []
     if base.is_dir():
         children = sorted(
@@ -168,10 +169,23 @@ def study_runs():
             run_id = manifest.get("run_id", child.name)
             runs.append({
                 "run_id": run_id,
+                "label": labels.get(run_id, ""),
                 "photo_count": manifest.get("photo_count", 0),
                 "ready": store.run_ready(run_id, root),
             })
     return jsonify({"runs": runs})
+
+
+@study_bp.put("/api/study/runs/<run_id>/label")
+def set_run_label(run_id: str):
+    body = _body()
+    label = body.get("label")
+    if not isinstance(label, str) or len(label) > 64:
+        raise ValueError("label 必须是 ≤64 字符的字符串")
+    if not (runs_root(_root()) / run_id / "run_manifest.json").is_file():
+        raise FileNotFoundError(run_id)
+    labels = run_labels.set_label(run_id, label, _root())
+    return jsonify({"run_id": run_id, "label": labels.get(run_id, "")})
 
 
 @study_bp.get("/api/study/sessions")

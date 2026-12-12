@@ -8,6 +8,13 @@ function $(id) {
   return document.getElementById(id);
 }
 
+const runLabels = new Map();
+
+function runLabel(runId) {
+  const label = runLabels.get(runId);
+  return label ? `${label}（${runShort(runId)}）` : runShort(runId);
+}
+
 function runShort(runId) {
   return runId ? String(runId).slice(0, 8) : "—";
 }
@@ -32,8 +39,57 @@ async function api(path, options) {
   return data;
 }
 
+function renderRunLabels(runs) {
+  const body = $("runLabelBody");
+  if (!body) return;
+  body.replaceChildren();
+  for (const run of runs) {
+    const tr = document.createElement("tr");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 64;
+    input.value = run.label || "";
+    input.placeholder = "如 myphoto";
+    input.dataset.runId = run.run_id;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "study-secondary";
+    btn.textContent = "保存";
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await api(`/api/study/runs/${encodeURIComponent(run.run_id)}/label`, {
+          method: "PUT",
+          body: JSON.stringify({ label: input.value }),
+        });
+        runLabels.set(run.run_id, res.label);
+        await loadRuns();
+      } catch (err) {
+        $("runLabelError").hidden = false;
+        $("runLabelError").textContent = err.message;
+      }
+    });
+    const saveTd = document.createElement("td");
+    saveTd.append(btn);
+    const inputTd = document.createElement("td");
+    inputTd.append(input);
+    for (const td of [
+      Object.assign(document.createElement("td"), { textContent: runShort(run.run_id) }),
+      Object.assign(document.createElement("td"), { textContent: `${run.photo_count} 张` }),
+      Object.assign(document.createElement("td"), { textContent: run.ready ? "就绪" : "未就绪" }),
+      inputTd,
+      saveTd,
+    ]) {
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+}
+
 async function loadRuns() {
   const { runs } = await api("/api/study/runs");
+  runLabels.clear();
+  for (const r of runs) runLabels.set(r.run_id, r.label || "");
+  renderRunLabels(runs);
   const ready = runs.filter((r) => r.ready);
   for (const select of document.querySelectorAll("select.js-run")) {
     select.replaceChildren();
@@ -45,7 +101,7 @@ async function loadRuns() {
       select.append(
         Object.assign(document.createElement("option"), {
           value: run.run_id,
-          textContent: `${runShort(run.run_id)} · ${run.photo_count} 张`,
+          textContent: `${runLabel(run.run_id)} · ${run.photo_count} 张`,
         }),
       );
     }
@@ -86,7 +142,7 @@ function renderSessions(rows) {
     const cells = [
       row.participant_id,
       row.session_id,
-      runShort(row.run_id),
+      runLabel(row.run_id),
       null,
       PHASE_LABEL[row.phase] || "—",
       String(row.completed ?? 0),
@@ -144,7 +200,7 @@ function renderKnowledge(rows) {
     const cells = [
       row.participant_id,
       row.session_id,
-      runShort(row.run_id),
+      runLabel(row.run_id),
       KNOWLEDGE_STEP[row.step] || row.step,
       `${row.rated ?? 0}/${row.total ?? 0}`,
       formatCreated(row.created_at),

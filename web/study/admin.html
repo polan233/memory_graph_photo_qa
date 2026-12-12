@@ -15,6 +15,25 @@
   </header>
   <main class="study-main">
     <section class="study-card">
+      <h2>Run 备注名</h2>
+      <p class="study-hint">给每个 run 起一个短备注名（如 myphoto、mydtest），下拉选项和 session 列表里会跟着显示。</p>
+      <div class="study-table-wrap">
+        <table class="study-table">
+          <thead>
+            <tr>
+              <th>Run</th>
+              <th>照片数</th>
+              <th>状态</th>
+              <th>备注名</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="runLabelBody"></tbody>
+        </table>
+      </div>
+      <p id="runLabelError" class="study-error" hidden></p>
+    </section>
+    <section class="study-card">
       <h2>新建 session</h2>
       <form id="createForm" class="study-form">
         <label>Run

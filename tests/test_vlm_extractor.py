@@ -34,8 +34,8 @@ def test_four_calls_parse_fields_and_use_models(monkeypatch):
         "objects": ["杯", "狗"], "environment": "室内餐厅", "text_blocks": ["牌"], "all_text": "牌",
     }
     assert len(calls) == 4 and dict(calls) == {
-        SHARED_PROMPT: "qwen3.8-max", OBJECTS_PROMPT: "qwen3.8-max",
-        ENVIRONMENT_PROMPT: "qwen3.8-max", OCR_PROMPT: "qwen-vl-ocr",
+        SHARED_PROMPT: "deepseek-v4.1-flash", OBJECTS_PROMPT: "deepseek-v4.1-flash",
+        ENVIRONMENT_PROMPT: "deepseek-v4.1-flash", OCR_PROMPT: "qwen-vl-ocr",
     }
 
 
@@ -69,7 +69,7 @@ def test_default_invoke_uses_text_call_only_for_ocr(monkeypatch, tmp_path):
     img = tmp_path / "a.jpg"
     img.write_bytes(b"x")
     monkeypatch.setattr(extractor, "_engine", lambda model: model)
-    monkeypatch.setattr("mgx.llm.invoke_text_with_backoff", lambda engine, prompt, image: "text")
+    monkeypatch.setattr("mgx.llm.invoke_text_with_backoff", lambda engine, prompt, image, **kwargs: "text")
     monkeypatch.setattr("mgx.llm.invoke_json_with_backoff", lambda engine, prompt, image: "json")
     assert extractor.default_invoke(OCR_PROMPT, img, "m") == "text"
     assert extractor.default_invoke(SHARED_PROMPT, img, "m") == "json"
