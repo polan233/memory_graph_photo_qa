@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from mgx.config import public_path
+
 
 def step_of(state: dict) -> str:
     if state["submitted"] or state["status"] == "ended":
@@ -31,7 +33,7 @@ def participant_view(state: dict) -> dict:
         view["persons"] = [
             {
                 "p": person["p"],
-                "faces": [f"/media/{run_id}/face/{face['unit_id']}" for face in person["faces"]],
+                "faces": [public_path(f"/media/{run_id}/face/{face['unit_id']}") for face in person["faces"]],
             }
             for person in state["persons"]
         ]

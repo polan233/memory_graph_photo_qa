@@ -1,5 +1,6 @@
 import json
 
+from mgx.config import public_path
 from mgx.study.assign import assign_slots
 from mgx.study.outcome import rule_outcome
 from mgx.study.rubric import RUBRIC
@@ -32,4 +33,15 @@ def test_rubric_shape():
     assert list(RUBRIC["upa"]["levels"]) == ["1", "2", "3", "4", "5"]
     assert list(RUBRIC["upc"]["levels"]) == ["1", "2", "3", "4", "5"]
     assert set(RUBRIC["preference"]["options"]) == {"A", "tie", "B"}
+    hints = RUBRIC["ask_hints"]
+    assert hints["title"] and hints["footer"] and len(hints["items"]) == 3
+    assert all(item["label"] and item["text"] for item in hints["items"])
     assert json.loads(json.dumps(RUBRIC, ensure_ascii=False)) == RUBRIC
+
+
+def test_public_path_empty_by_default(monkeypatch):
+    monkeypatch.setattr("mgx.config.PUBLIC_PREFIX", "")
+    assert public_path("/media/r/photo/1") == "/media/r/photo/1"
+    monkeypatch.setattr("mgx.config.PUBLIC_PREFIX", "/lab/project/pilot")
+    assert public_path("/media/r/photo/1") == "/lab/project/pilot/media/r/photo/1"
+    assert public_path("media/r/photo/1") == "/lab/project/pilot/media/r/photo/1"

@@ -7,9 +7,10 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
-from flask import Blueprint, current_app, jsonify, request, send_file, send_from_directory
+from flask import Blueprint, Response, current_app, jsonify, request, send_file, send_from_directory
 
 from mgx.ask.service import ask
+from mgx.config import PUBLIC_PREFIX
 from mgx.photo_io.manifest import load_manifest, run_dir, runs_root
 from mgx.study import knowledge_store, run_labels, store
 from mgx.study.assign import assign_slots
@@ -689,7 +690,11 @@ def participant_knowledge_replay(participant_id: str):
 
 
 def _page(name: str):
-    return send_from_directory(WEB_DIR / "study", name)
+    text = (WEB_DIR / "study" / name).read_text(encoding="utf-8")
+    if PUBLIC_PREFIX:
+        text = text.replace('href="/web/', f'href="{PUBLIC_PREFIX}/web/')
+        text = text.replace('src="/web/', f'src="{PUBLIC_PREFIX}/web/')
+    return Response(text, mimetype="text/html; charset=utf-8")
 
 
 @study_bp.get("/study/admin")

@@ -8,8 +8,13 @@
     ["other", "其他"],
   ];
 
+  const PREFIX = (() => {
+    const path = location.pathname;
+    const idx = path.indexOf("/study/");
+    return idx > 0 ? path.slice(0, idx) : "";
+  })();
   const sid = location.pathname.split("/").filter(Boolean).pop();
-  const base = `/api/study/sessions/${encodeURIComponent(sid || "")}`;
+  const base = `${PREFIX}/api/study/sessions/${encodeURIComponent(sid || "")}`;
 
   let rubric = null;
   let view = null;
@@ -158,6 +163,25 @@
     screen.append(el("p", "thanks", message));
   }
 
+  function buildAskHints() {
+    const hints = rubric && rubric.ask_hints;
+    if (!hints) return null;
+    const details = document.createElement("details");
+    details.className = "ask-hints";
+    details.open = true;
+    const summary = document.createElement("summary");
+    summary.textContent = hints.title;
+    const list = document.createElement("ul");
+    for (const item of hints.items) {
+      const li = document.createElement("li");
+      const strong = el("strong", "", `${item.label}：`);
+      li.append(strong, document.createTextNode(item.text));
+      list.append(li);
+    }
+    details.append(summary, list, el("p", "hint-footer", hints.footer));
+    return details;
+  }
+
   function ensureMain() {
     if ($("askForm")) return;
     const screen = $("screen");
@@ -173,6 +197,8 @@
     stage.id = "stage";
     const form = el("form", "ask-bar");
     form.id = "askForm";
+    const hints = buildAskHints();
+    const row = el("div", "ask-row");
     const input = document.createElement("input");
     input.id = "askInput";
     input.type = "text";
@@ -181,7 +207,9 @@
     const sendBtn = el("button", "", "发送");
     sendBtn.id = "askSend";
     sendBtn.type = "submit";
-    form.append(input, sendBtn);
+    row.append(input, sendBtn);
+    if (hints) form.append(hints);
+    form.append(row);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (askingLocal || (view && view.current)) return;
@@ -697,7 +725,7 @@
 
   async function load() {
     const [rubricData, viewData] = await Promise.all([
-      send("/api/study/rubric"),
+      send(`${PREFIX}/api/study/rubric`),
       send(`${base}/view`),
     ]);
     if (!rubricData || !viewData) return;

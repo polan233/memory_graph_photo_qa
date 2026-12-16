@@ -67,7 +67,44 @@
 
 .participant header .count { margin: 0; flex: 1; }
 
-.participant .stage { padding: 1rem 1.25rem 6.5rem; }
+.participant .stage { padding: 1rem 1.25rem 14rem; }
+
+.participant .ask-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+  padding-top: 0.55rem;
+}
+
+.participant .ask-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.participant .ask-row input { flex: 1; }
+
+.participant .ask-hints {
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.participant .ask-hints summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.participant .ask-hints ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.participant .ask-hints li { margin: 0.2rem 0; }
+
+.participant .ask-hints .hint-footer {
+  margin: 0.45rem 0 0;
+}
 
 .participant .question { font-weight: 600; margin: 0 0 0.75rem; }
 

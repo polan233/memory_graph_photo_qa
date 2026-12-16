@@ -71,9 +71,10 @@ def run_ready(run_id: str, data_root: Path) -> bool:
 
 
 def _git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=_REPO_ROOT, capture_output=True, text=True, check=True,
-    ).stdout
+    result = subprocess.run(
+        ["git", *args], cwd=_REPO_ROOT, capture_output=True, text=True,
+    )
+    return result.stdout if result.returncode == 0 else ""
 
 
 def _mtime_iso(path: Path) -> str | None:

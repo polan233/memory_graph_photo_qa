@@ -21,11 +21,11 @@ def _is_content_filter_error(err: Exception) -> bool:
 
 
 def topic_text_model() -> str:
-    return os.getenv("TOPIC_TEXT_MODEL", "qwen3.8-max")
+    return os.getenv("TOPIC_TEXT_MODEL", "deepseek-v4-pro")
 
 
 class QwenEngine:
-    def __init__(self, model_name: str = "qwen3.8-max", max_retries: int = 2, *, enable_thinking: bool | None = None):
+    def __init__(self, model_name: str = "deepseek-v4-pro", max_retries: int = 2, *, enable_thinking: bool | None = None):
         from openai import OpenAI
 
         self.model_name = model_name

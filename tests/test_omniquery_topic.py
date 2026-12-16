@@ -8,6 +8,17 @@ def _memories(n=7):
     return [{"memory_id": str(i), "time": f"2022-01-{i:02d}T00:00:00", "caption": "x"} for i in range(1, n + 1)]
 
 
+def test_non_object_window_items_are_skipped():
+    def invoke(prompt):
+        if "<composite_contexts>" in prompt:
+            return {"json": {"knowledge": ["not an object", {"knowledge": "有效知识", "memory_ids": ["1"]}]}}
+        return {"json": {"composite_contexts": ["not an object", {"event_name": "有效情境", "memory_ids": ["1"]}]}}
+
+    out = extract_topics(_memories(), invoke=invoke, config=TopicExtractorConfig(window_size=7, step=7))
+    assert [item["knowledge"] for item in out["knowledge"]] == ["有效知识"]
+    assert [item["event_name"] for item in out["composite_contexts"]] == ["有效情境"]
+
+
 def test_knowledge_memory_ids_capped_at_three():
     calls = []
 

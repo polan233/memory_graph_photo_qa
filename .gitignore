@@ -1,5 +1,7 @@
 .env
+.env.backup*
 data/runs/*/
+data/photos/
 data/study_sessions/
 data/knowledge_sessions/
 data/study_exports/

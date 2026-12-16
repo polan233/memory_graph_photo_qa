@@ -16,7 +16,7 @@ from mgx.ask.index import embed_unique, ensure_ask_index
 from mgx.ask.log import append_log, assign_slots, log_record
 from mgx.ask.plan import album_capture_range, make_plan_call, query_texts
 from mgx.concurrency import thread_map
-from mgx.config import DATA_ROOT
+from mgx.config import DATA_ROOT, public_path
 from mgx.photo_io.manifest import run_dir
 
 
@@ -74,7 +74,7 @@ def _panel(method: str, run_id: str, rdir: Path, question: str, plan: dict, qvec
         out.update(_retrieve(method, db_path, plan, qvec))
         out["timings"]["retrieve_ms"] = _ms(start)
         for photo in out["photos"]:
-            photo["url"] = f"/media/{run_id}/photo/{photo['photo_id']}"
+            photo["url"] = public_path(f"/media/{run_id}/photo/{photo['photo_id']}")
         start = time.perf_counter()
         out.update(answer_question(
             question, out, generate=generate, batch_size=retrieval_params()["photo_batch_size"],

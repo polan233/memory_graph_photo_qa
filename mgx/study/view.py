@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from mgx.ask.answer import parse_citations
+from mgx.config import public_path
 from mgx.photo_io.db import connect_run_db
 from mgx.study.store import current_turn
 
@@ -50,8 +51,8 @@ def build_display(panel: dict, meta: dict[int, dict | None], run_id: str) -> dic
         photos.append(
             {
                 "photo_id": photo_id,
-                "url": f"/media/{run_id}/photo/{photo_id}",
-                "thumb_url": f"/media/{run_id}/thumb/{photo_id}",
+                "url": public_path(f"/media/{run_id}/photo/{photo_id}"),
+                "thumb_url": public_path(f"/media/{run_id}/thumb/{photo_id}"),
                 "time": row.get("time"),
                 "location": row.get("location"),
                 "cited": photo_id in cited,

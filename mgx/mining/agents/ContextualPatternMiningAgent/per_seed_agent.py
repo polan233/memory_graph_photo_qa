@@ -9,7 +9,7 @@ from mgx.mining.knowledge.seed_selection import select_seeds
 from mgx.mining.knowledge.seed_expansion import build_photo_entity_index, expand_seed
 from mgx.mining.knowledge.evidence_collector import collect_evidence
 from mgx.llm import invoke_engine_json
-from mgx.llm import QwenEngine
+from mgx.llm import QwenEngine, topic_text_model
 from mgx.mining.knowledge.plain_text import PARTICIPANT_TEXT_RULE
 
 
@@ -203,7 +203,7 @@ def _process_single_seed(
         )
 
         image_urls = _collect_image_urls(photos)
-        engine = QwenEngine(model_name="qwen3.7-plus")
+        engine = QwenEngine(model_name=topic_text_model())
 
         if verbose:
             print(f"  [{label}] calling VL LLM ({len(photos)} photos, {len(image_urls)} img)...", flush=True)

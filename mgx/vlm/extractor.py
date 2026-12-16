@@ -31,7 +31,7 @@ Invoke = Callable[[str, Path, str], Optional[Any]]
 
 
 def vlm_model() -> str:
-    return os.getenv("MGX_VLM_MODEL", "qwen3.8-max")
+    return os.getenv("MGX_VLM_MODEL", "deepseek-v4.1-flash")
 
 
 def ocr_model() -> str:

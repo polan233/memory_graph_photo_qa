@@ -15,6 +15,16 @@ DEFAULT_PHOTO_DIR = Path(
 ).expanduser()
 CACHE_ROOT = os.getenv("MGX_CACHE_ROOT", "").strip()
 CACHE_ROOT_PATH = Path(CACHE_ROOT).expanduser().resolve() if CACHE_ROOT else None
+PUBLIC_PREFIX = os.getenv("MGX_PUBLIC_PREFIX", "").strip().rstrip("/")
+
+
+def public_path(path: str) -> str:
+    """Join PUBLIC_PREFIX with an absolute app path. Empty prefix keeps local URLs."""
+    if not path.startswith("/"):
+        path = f"/{path}"
+    if not PUBLIC_PREFIX:
+        return path
+    return f"{PUBLIC_PREFIX}{path}"
 
 
 def runs_root(data_root: Path | None = None) -> Path:

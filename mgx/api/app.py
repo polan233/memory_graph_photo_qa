@@ -11,7 +11,7 @@ from flask import Flask, jsonify, request, send_file, send_from_directory
 
 from mgx.api.study import study_bp
 from mgx.ask.service import ask
-from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR
+from mgx.config import DATA_ROOT, DEFAULT_PHOTO_DIR, PUBLIC_PREFIX
 from mgx.media.face_crop import face_jpeg_bytes
 from mgx.media.thumbs import thumb_path
 from mgx.graph.viz import expand_graph, graph_stats
@@ -171,10 +171,29 @@ def list_knowledge(
     return {"run_id": run_id, "items": items}
 
 
+class _PrefixMiddleware:
+    """Strip MGX_PUBLIC_PREFIX from PATH_INFO so Flask routes stay root-relative."""
+
+    def __init__(self, app, prefix: str):
+        self.app = app
+        self.prefix = prefix.rstrip("/")
+
+    def __call__(self, environ, start_response):
+        if not self.prefix:
+            return self.app(environ, start_response)
+        path = environ.get("PATH_INFO", "")
+        if path == self.prefix or path.startswith(self.prefix + "/"):
+            environ["SCRIPT_NAME"] = environ.get("SCRIPT_NAME", "") + self.prefix
+            environ["PATH_INFO"] = path[len(self.prefix) :] or "/"
+        return self.app(environ, start_response)
+
+
 def create_app(*, data_root: Path | None = None) -> Flask:
     root = (data_root or DATA_ROOT).expanduser().resolve()
     app = Flask(__name__, static_folder=None)
     app.config["MGX_DATA_ROOT"] = root
+    if PUBLIC_PREFIX:
+        app.wsgi_app = _PrefixMiddleware(app.wsgi_app, PUBLIC_PREFIX)
 
     def _data_root() -> Path:
         return Path(app.config["MGX_DATA_ROOT"])

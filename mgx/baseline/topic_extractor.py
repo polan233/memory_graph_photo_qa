@@ -217,7 +217,7 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
     context_windows: Dict[int, List[Dict[str, Any]]] = {}
     for idx, (window, reply) in enumerate(zip(windows, context_replies), start=1):
         result = reply.get("json") or {}
-        window_contexts = result.get("composite_contexts") or []
+        window_contexts = [item for item in result.get("composite_contexts") or [] if isinstance(item, dict)]
         _backfill_fuzzy(window_contexts, window)
         context_windows[idx] = _stamp_window(window_contexts, idx)
     contexts = _dedupe_composite_contexts(
@@ -241,7 +241,9 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
     knowledge_windows: Dict[int, List[Dict[str, Any]]] = {}
     for idx, reply in enumerate(thread_map(invoke, knowledge_prompts), start=1):
         result = reply.get("json") or {}
-        knowledge_windows[idx] = _stamp_window(result.get("knowledge") or [], idx)
+        knowledge_windows[idx] = _stamp_window(
+            [item for item in result.get("knowledge") or [] if isinstance(item, dict)], idx
+        )
     knowledge = _merge_window_items(
         knowledge_windows,
         config,

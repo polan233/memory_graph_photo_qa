@@ -66,9 +66,9 @@ def llm_confirm_alias_merges(
         return []
 
     from mgx.llm import invoke_engine_json
-    from mgx.llm import QwenEngine
+    from mgx.llm import QwenEngine, topic_text_model
 
-    engine = QwenEngine(model_name="qwen-plus")
+    engine = QwenEngine(model_name=topic_text_model())
 
     # Build prompt with candidate pairs + context
     pairs_text = "\n".join(

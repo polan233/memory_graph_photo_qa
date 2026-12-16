@@ -32,7 +32,7 @@
 | 环境 | conda `remiassist`（Python 命令用这个环境） |
 | Web | Flask，`scripts/run_server.py --port 5050` |
 | 数据 | 每个 run 一个目录：`run.db`、`graph.db`、可选 `baseline.db` |
-| 视觉/文本 | DashScope。VLM 默认 `qwen3.8-max`，OCR 默认 `qwen-vl-ocr` |
+| 视觉/文本 | DashScope。VLM 默认 `deepseek-v4.1-flash`，OCR 默认 `qwen-vl-ocr` |
 | 人脸 | InsightFace |
 | Pattern agent | claude-agent-sdk → DeepSeek，需要本机 `claude` CLI |
 | 逆地理 | 高德（`AMAP_WEB_KEY`，WGS84 转 GCJ-02）→ 离线 `reverse_geocode`；离线地名经文本模型译成简体中文（缓存 `cache/geo_names_zh.json`，罗马字留在 `name_en`），各来源同一语言 |
@@ -98,7 +98,7 @@ python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 
 大 run 第一次提问前先跑 `python scripts/build_ask_index.py --run-id <run_id>`（1068 张约 27 分钟）。之后在 Web 的 Ask 页签提问（回答按 Markdown 渲染，`[P..]`/`[K..]` 为引用芯片，见 `web/markdown.js`），或调用 `POST /api/runs/<run_id>/ask`。参与者实验从 `/study/admin` 开始。
 
-照片信息提取是四次 VLM 调用：共享四字段（`caption`、`activity`、`fuzzy_time`、`fuzzy_location`）、`objects`、`environment` 用 `MGX_VLM_MODEL`（默认 `qwen3.8-max`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。前三次的 prompt 固定中文；OCR 用百炼内置「通用文字识别」的英文 prompt，回复是纯文本，按行拆成 `text_blocks`。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
+照片信息提取是四次 VLM 调用：共享四字段（`caption`、`activity`、`fuzzy_time`、`fuzzy_location`）、`objects`、`environment` 用 `MGX_VLM_MODEL`（默认 `deepseek-v4.1-flash`），OCR 用 `MGX_OCR_MODEL`（默认 `qwen-vl-ocr`）。前三次的 prompt 固定中文；OCR 用百炼内置「通用文字识别」的英文 prompt，回复是纯文本，按行拆成 `text_blocks`。不再读 `INFO_IMAGE_MODEL`、`INFO_OCR_MODEL`。
 
 2026-10-14 在本账号上探测过：`qwen3.8-max` 可用，支持图片输入。`qwen-vl-ocr` 用自定义 JSON prompt 时输出退化，换成内置文字识别 prompt 后 3 张测试图都识别完整，所以默认仍是 `qwen-vl-ocr`。
 
