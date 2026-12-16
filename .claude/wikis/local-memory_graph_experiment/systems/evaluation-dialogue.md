@@ -15,7 +15,7 @@
 | 知识挖掘 | 标签、巩固、三阶段 pattern、滑窗知识，`knowledge_type` 为 `pattern` 或 `baseline` | 滑窗 composite 与 semantic knowledge，`knowledge_type='omniquery'` |
 | 检索 | `mgx/ask/graph_retrieve.py`（字段域 + 交叉选片 + 边扩展 + pattern/图谱滑窗知识） | `mgx/ask/baseline_retrieve.py`（photo_info 字段域 + 交叉选片 + omniquery 知识） |
 
-图谱证据的每张照片带 `in_pool`：是否在交叉选片候选池里，即被 `main` 命中，或被至少两个其他域命中（`mgx/retrieve/nl.py` 的 `cross_select_pool`）。扩展照片的 `matched_domains` 与选中照片同一口径。`in_pool` 为 false 的扩展照片是纯联想，true 是没排进名额的补位。滑窗检索没有边扩展，不加 `in_pool`。这两个字段不进参与者接口；`ask_log.jsonl` 仍只记 `photo_id` 与 `expanded`。
+图谱证据的每张照片带 `in_pool`：是否在 Ask 的完整候选池里。显式时间/地点候选池是约束交集；没有显式约束时，任一域命中即可入池（`mgx/ask/select.py` 的 `candidate_pool`）。扩展照片的 `matched_domains` 与首轮照片同一口径；`in_pool=false` 的扩展照片是纯联想。滑窗检索没有边扩展，不加 `in_pool`。这些字段不进参与者接口；`ask_log.jsonl` 另记完整候选数和各批照片 id。
 
 Web Ask 页签左右两栏，`POST /api/runs/<run_id>/ask`，每次提问追加 `data/runs/<run_id>/ask_log.jsonl`。`ask()` 可传入 `slots` 指定左右；不传时由 `mgx/ask/log.py` 的 `assign_slots` 决定（固定左图谱右 baseline）。检索向量在 `graph.db` 的 `context_text_units`（新增 `environment`、`ocr`）与 `knowledge_embeddings`、`baseline.db` 的 `photo_field_embeddings` 与 `knowledge_embeddings`，大 run 先跑 `scripts/build_ask_index.py`。
 

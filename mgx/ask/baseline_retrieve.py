@@ -10,6 +10,7 @@ from mgx.ask.index import BASELINE_KNOWLEDGE_TYPES, baseline_field_vectors, sear
 from mgx.ask.plan import domain_queries
 from mgx.ask.select import select_photos
 from mgx.baseline.store import connect_baseline_db
+from mgx.retrieve.nl import _place_key
 
 DOMAIN_LIMIT = 30
 _FIELDS = {
@@ -32,9 +33,25 @@ def exif_range_hits(conn: sqlite3.Connection, time_range: dict[str, str]) -> dic
     }
 
 
+def location_hits(conn: sqlite3.Connection, address: str, vec: list[float]) -> dict[int, float]:
+    query = _place_key(address)
+    lexical = {
+        int(pid): 1.0
+        for pid, full in conn.execute("SELECT photo_id, address_full FROM photo_info")
+        if len(query) >= 2 and query in _place_key(full)
+    }
+    if lexical:
+        return lexical
+    keys, matrix = baseline_field_vectors(conn, _FIELDS["location"])
+    return top_scores(keys, matrix, [vec], DOMAIN_LIMIT)
+
+
 def baseline_domains(conn: sqlite3.Connection, plan: dict[str, Any], qvec: dict[str, list[float]]) -> dict[str, dict[int, float]]:
     hits: dict[str, dict[int, float]] = {}
     for domain, texts in domain_queries(plan).items():
+        if domain == "location":
+            hits[domain] = location_hits(conn, texts[0], qvec[texts[0]])
+            continue
         keys, matrix = baseline_field_vectors(conn, _FIELDS[domain])
         hits[domain] = top_scores(keys, matrix, [qvec[t] for t in texts], DOMAIN_LIMIT)
     if plan["time_range"]:
@@ -46,13 +63,16 @@ def _photo_details(conn: sqlite3.Connection, photo_ids: list[int]) -> dict[int, 
     if not photo_ids:
         return {}
     rows = conn.execute(
-        "SELECT photo_id, jpeg_path, exif_time, address_full, caption FROM photo_info "
+        "SELECT photo_id, jpeg_path, exif_time, address_full, caption, all_text FROM photo_info "
         f"WHERE photo_id IN ({','.join('?' * len(photo_ids))})",
         photo_ids,
     ).fetchall()
     return {
-        int(pid): {"image_path": jpeg or "", "time": exif or "", "location": address or "", "text": caption or ""}
-        for pid, jpeg, exif, address, caption in rows
+        int(pid): {
+            "image_path": jpeg or "", "time": exif or "", "location": address or "",
+            "text": caption or "", "ocr": all_text or "",
+        }
+        for pid, jpeg, exif, address, caption, all_text in rows
     }
 
 

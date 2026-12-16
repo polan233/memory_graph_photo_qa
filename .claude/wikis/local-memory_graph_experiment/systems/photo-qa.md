@@ -15,14 +15,14 @@
 | `graph_evidence`（`mgx/ask/graph_retrieve.py:163`） | 只读 `graph.db`：字段域、交叉选片、沿边扩展、`pattern` 与图谱滑窗知识 |
 | `baseline_evidence`（`mgx/ask/baseline_retrieve.py:59`） | 只读 `baseline.db`：`photo_info` 字段域、交叉选片、`omniquery` 知识。不沿边扩展，不读行政区字典 |
 | `select_photos`（`mgx/ask/select.py:8`） | 包 `cross_select_photos`，`nl_key="main"` |
-| `answer_question`（`mgx/ask/answer.py`） | 两边同一份提示词，`qwen3.8-flash` 且关闭思考。只把照片的时间、地点、描述文字送进模型，不附图像。无关照片和知识不写、不引用；只答所问；先一句直接回答，必要时再不超过三句，全文不超过 150 字。引用 `[P照片id]`、`[K序号]` |
+| `answer_question`（`mgx/ask/answer.py`） | 两边同一份提示词，`qwen3.8-flash` 且关闭思考。按检索域分组，照片详情去重，只送文字不附图像。每批默认 96 张；完整候选超过一批时全部入批并汇总。引用 `[P照片id]`、`[K序号]` |
 | `ask`（`mgx/ask/service.py:77`） | 拆解 → 补索引 → 两栏 `thread_map` 并发 → 写日志。唯一的异常捕获在 `_panel`（`:54`） |
 | `assign_slots`（`mgx/ask/log.py:12`） | 现在固定左 `graph`、右 `baseline`。以后左右随机或单盲只改这里 |
 | `api_ask`（`mgx/api/app.py:317`） | `POST /api/runs/<run_id>/ask`。空问题 400；没有 `run_manifest.json` 则 404；非对象 JSON 当空问题 |
 
 拆解模型：`MGX_ASK_PLAN_MODEL`，默认 `qwen3.6-flash`，关闭思考（`ask_plan_model`，`plan.py`）。回答模型：`MGX_ASK_ANSWER_MODEL`，默认 `qwen3.8-flash`，关闭思考（`ask_answer_model`，`answer.py`）。入库用的 `MGX_VLM_MODEL` 不作用到问答。
 
-默认规模：照片 8（`MGX_ASK_PHOTO_LIMIT`）、扩展 4（`MGX_ASK_EXPAND_LIMIT`）、知识最多 8 条（`MGX_ASK_KNOWLEDGE_LIMIT`），余弦低于 0.55（`MGX_ASK_KNOWLEDGE_MIN_SCORE`）的不进入。每域前 30。边扩展种子取交叉选片前 5 张。`address_edge` 最小权重 0.85，其余语义边 `MGX_ASK_EDGE_MIN_WEIGHT`（默认 0.8）。
+默认规模：回答每批照片 96（`MGX_ASK_PHOTO_BATCH_SIZE`，旧 `MGX_ASK_PHOTO_LIMIT` 仍可用）、每栏回答批次并发 2（`MGX_ASK_ANSWER_BATCH_CONCURRENCY`，设 1 串行）、每路扩展最多 4（`MGX_ASK_EXPAND_LIMIT`）、知识最多 8 条（`MGX_ASK_KNOWLEDGE_LIMIT`），余弦低于 0.55（`MGX_ASK_KNOWLEDGE_MIN_SCORE`）的不进入。语义域前 30；精确时间和地点命中保留完整集合。显式时间/地点取约束交集；无显式约束时任一域命中即可入池，候选不按照片数截断。边扩展同时使用新排序与旧交叉选片的前 5 张种子，结果去重。`address_edge` 最小权重 0.85，其余语义边 `MGX_ASK_EDGE_MIN_WEIGHT`（默认 0.8）。
 
 ## 检索用的新存储
 

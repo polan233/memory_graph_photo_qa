@@ -159,22 +159,23 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 | `environment` | `environment` 单元 | `environment` |
 | `objects` | `object` 单元，每个物体词各自检索，同照片取最高 | `object`，同上 |
 | `fuzzy_time` | `ai_semantic/time` 与 `alias/time` | `fuzzy_time` |
-| `location` | 复用 `nl.py` 的 `_addr_hits`（行政区精确命中，否则语义前 30） | `fuzzy_location` 与 `address_full`，同照片取最高 |
+| `location` | `location_hits`：address 文本精确命中时返回完整集合，否则用语义前 30 | `address_full` 文本精确命中时返回完整集合；无精确命中时用 `fuzzy_location` 与 `address_full` 的语义前 30 |
 | `text` | `ocr` 单元 | `ocr` |
 | `time_range` | 复用 `_time_struct_hits`（EXIF） | `photo_info.exif_time` 在范围内，分数 1.0 |
 | `people` | `mgx/mining/labels.py` 的 `photo_persons`：人名去空白后等于人脸聚类名（如「人物#1」）时取其照片，分数 1.0；对不上为空 | 无 |
 
 地点只在图谱这边读统一行政区字典；baseline 只用文本，不读 `address_admin_json`。
 
-## 4. 交叉选片（`select.py`，两边共用）
+## 4. 约束感知选片（`select.py`，两边共用）
 
-和 `cross_select_photos` 同口径，`nl_key="main"`：
+2026-12-16 修订：Ask 不再复用 Retrieve 页的 `cross_select_photos`；`mgx/retrieve/nl.py` 与 Retrieve 页口径不变。
 
-- 候选池 = `main` 域全部照片 ∪ 其他域里至少被 2 个域命中的照片
-- 排序：命中域数降序，再按 `main` 分数降序
-- 取前 `MGX_ASK_PHOTO_LIMIT`（默认 8）张
+- 问题带 `time_range` 或 `location` 时，它们是显式约束。只有一个约束时，候选池是该域完整命中集合；两个都有时取交集。范围内照片无需再命中 `main`，范围外的高 `main` 分数照片也不能进入。无交集时照片证据为空。
+- 没有这两个显式约束时，候选池是所有域命中照片的并集，单个非 `main` 域命中即可入池。
+- 候选集合不按照片数量截断。排序先让每个域的前 2 张优先进入较早批次，再按命中域数、`main` 分数、最高非 `main` 分数和 `photo_id` 排列其余候选。
+- `MGX_ASK_PHOTO_BATCH_SIZE` 控制每次回答 Prompt 的照片批大小，默认 96；旧 `MGX_ASK_PHOTO_LIMIT` 作为兼容配置。它不改变完整候选集合。超过一批时全部批次都进入回答流程，再汇总部分结果。
 
-每张照片带 `matched_domains: {domain: score}`。
+每张照片带 `matched_domains: {domain: score}`。响应和日志另记 `candidate_photo_count`、`prompt_batch_count`、`prompt_batches`，用于核对候选全部入批。
 
 ## 5. 图谱边扩展（`graph_retrieve.py`，仅图谱）
 
@@ -190,7 +191,7 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 | `time_range` | `time_day_edge` | 同上 |
 | `people` | `person_edge` | 同上 |
 
-邻居分 = 它与所有种子之间合格边的权重和。排除已选照片；有 `time_range` 时邻居必须落在范围内。取前 `MGX_ASK_EXPAND_LIMIT`（默认 4）张，追加在交叉选片结果后面，每张带 `expanded: true` 和 `via: [{edge, from_photo_id, weight}]`。
+邻居分 = 它与所有种子之间合格边的权重和。排除已选照片；有显式时间、地点时邻居必须满足全部约束交集。新排序的前 5 张种子取前 `MGX_ASK_EXPAND_LIMIT`（默认 4）张；为保留试点前算法的关键证据，再用旧交叉选片的前 5 张种子扩展最多 4 张，两路按 `photo_id` 去重。每张带 `expanded: true` 和 `via: [{edge, from_photo_id, weight}]`。显式约束范围内的照片已完整进入首轮候选，因此不会再靠扩展补入。
 
 每对节点只存一条边（`i < j`），读的时候 `source_node_id` 和 `target_node_id` 两个方向都要查，节点 id 与 photo_id 经 `nodes` 表互转。`person_edge` 按人脸建边，同一对照片可能有多条，取最高权重算一条。
 
@@ -207,13 +208,16 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 
 2026-12-03 修订：作者试点里回答生成只要一两秒，参与者 UPC 偏低，检索到的相关照片也很少被引用。两边仍用同一份提示词，措辞不偏向任何一种检索。篇幅随问题需要：简单的是非或单一事实仍然简短；需要列举时可以逐条列出。全文一般不超过 500 字。
 
-两边同一份中文提示词，一次文本调用（`MGX_ASK_ANSWER_MODEL`，默认 `qwen3.8-flash`，关闭思考）。不附带照片图像，输入格式与 2026-11-06 的时延修订相同：
+两边同一份中文提示词（`MGX_ASK_ANSWER_MODEL`，默认 `qwen3.8-flash`，关闭思考）。不附带照片图像。候选不超过一批时一次文本调用；超过一批时生成带引用的部分结果，再用一次汇总调用合并所有部分结果与知识，任一批次失败则该栏报错并保留检索证据。批次调用通过 `thread_map` 保序并发，`MGX_ASK_ANSWER_BATCH_CONCURRENCY` 控制每栏 worker 数（默认 2，设 1 为串行）；两栏本身也并发，汇总等待本栏全部批次完成。输入格式：
 
-- 照片：每张一行 `[P<photo_id>] 时间 | 地点 | 描述`。图谱读节点 payload：时间 `time.absolute`，地点 `location.full`，描述 `ai_event`；baseline 读 `photo_info`：时间 `exif_time`，地点 `address_full`，描述 `caption`
+- 检索分组：按 EXIF 日期、地点、人物、OCR、活动、物体、环境、模糊时段、`main` 和图谱扩展列出照片编号。分组只解释召回原因，不当作事实。
+- 照片：完整详情在全部批次中合计只出现一次，每张一行 `[P<photo_id>] 时间 | 地点 | 描述 | 命中域`。图谱读节点 payload：时间 `time.absolute`，地点 `location.full`，描述 `ai_event`；baseline 读 `photo_info`：时间 `exif_time`，地点 `address_full`，描述 `caption`。命中 OCR 域，或问题涉及截图、文字、数字、次数、来源、票据等时，附已有 OCR 的紧凑摘要（最多 500 字符），普通画面问题不展开 OCR。
 - 知识：每条一行 `[K<序号>] 标题：摘要`，序号从 1 开始，按检索排序
-- 指令：先用一句话直接回答。再把检索结果中与问题相关的记忆尽量说全；问「几次」「哪些」「都有谁」时，逐一列出每一次或每一项，带上时间、地点和照片引用，同一件事发生在不同时间的照片也要考虑进去。每个具体说法后标 `[P照片编号]` 或 `[K知识编号]`。每个编号单独一个方括号，例如 `[P12][P15]`，不要写成 `[P12, P15]`。能用照片佐证的尽量引用照片。与问题无关的照片和知识不写、不引用。证据不足就明说不确定，不编造，不用无关内容凑数。需要列举时可以用简短的条目列表（前端按 Markdown 渲染，见 `web/markdown.js`）。全文一般不超过 500 字，不要寒暄和收尾总结。
+- 指令：先用一句话直接回答。再把检索结果中与问题相关的记忆尽量说全；问「几次」「哪些」「都有谁」时，逐一列出每一次或每一项，带上时间、地点和照片引用，同一件事发生在不同时间的照片也要考虑进去。每个具体说法后标 `[P照片编号]` 或 `[K知识编号]`。每个编号单独一个方括号，例如 `[P12][P15]`，不要写成 `[P12, P15]`。能用照片佐证的尽量引用照片。与问题无关的照片和知识不写、不引用。证据不足就明说不确定，不编造，不用无关内容凑数。需要列举时可以用简短的条目列表（前端按 Markdown 渲染，见 `web/markdown.js`）。简单问题最多约 500 字；复杂聚合、对比或盘点最多约 1000 字，特别复杂时可略长以保证完整，不要寒暄和收尾总结。
 
 2026-12-03 修订：滑窗回答常把多个编号写进同一个方括号。抽取和芯片都要认 `[P12]`、`[P12][P15]`、`[P12, P15]`、`[P12，P15]`、`[P12、P15]`（逗号、中文逗号、顿号，允许空格），知识编号同样处理。顺序按正文第一次出现，同一编号只留一次。
+
+2026-12-16 修订：照片范围写法 `[P916]-[P922]`（也认 en/em dash、波浪号和「至」）在两个端点都属于本次证据且顺序正序时，展开为范围内实际存在证据的独立 `[P..]`，再进入引用抽取和前端芯片；倒序或端点越界不展开。`raw_reply` 保留模型原文。
 
 2026-12-03 修订：回答里不要出现人脸聚类编号，否则参与者看不懂，也只有图谱栏会出现。提示词要求不写「人物#数字」，提到人时用「一位常一起出现的朋友」「几位同伴」这类说法，照片描述里已有的外貌或关系可以用。模型仍写出来时，生成后替换 `answer`：`人物#N` 写成「一位常一起出现的人」；顿号简写（`人物#4、#5、#6`）和范围（`人物#4 至 #7`）写成「几位常一起出现的人」。括号里的说明留着。没有「人物」前缀的 `#N` 不动。`raw_reply` 保留模型原文。两边同一条规则。
 
@@ -253,7 +257,7 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 
 ## 9. 日志（`log.py`）
 
-每次提问往 `data/runs/<run_id>/ask_log.jsonl` 追加一行：`query_id`、`created_at`、`question`、`plan`、`slots`、每个方法的照片 id（含 `expanded`）、知识 id、回答、引用、耗时、错误。用 `open(..., "a")` 追加，不重写文件。
+每次提问往 `data/runs/<run_id>/ask_log.jsonl` 追加一行：`query_id`、`created_at`、`question`、`plan`、`slots`、每个方法的照片 id（含 `expanded`）、知识 id、回答、引用、候选数、批次数、各批照片 id、耗时、错误。用 `open(..., "a")` 追加，不重写文件。
 
 ## 10. 界面（`web/`）
 
@@ -278,7 +282,8 @@ CREATE INDEX IF NOT EXISTS idx_pfe_field ON photo_field_embeddings(field);
 
 - `plan`：正常 JSON、缺字段、退化
 - 字段域：每个域在小库上能命中对应照片；空字段不出域
-- 交叉选片：候选池与排序规则
+- 约束选片：单域入池、时间/地点交集、空交集、完整候选与排序；25/49/80 张在多种批大小下不截断
+- 分批回答：所有照片恰好入批一次、所有部分结果进入汇总、失败路径、完整集合引用
 - 边扩展：只走对应边表、阈值、双向读取、`time_range` 过滤、`via` 内容
 - 向量表：首次补算、文本变了重算、已有向量不重复调用 `embed_texts`；老 graph.db 补写 `environment`、`ocr` 单元后 `retrieve_photos_by_nl` 结果不变
 - 知识检索：类型过滤（图谱不出现 `omniquery`，baseline 只出现 `omniquery`）、多查询取最高分

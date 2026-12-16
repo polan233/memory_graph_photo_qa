@@ -9,10 +9,10 @@
 3. `ask`（`mgx/ask/service.py:77`）调 `make_plan`。模型把问题拆成 `main_query`、`paraphrases`、`fields`（event、environment、objects、fuzzy_time、location、text）、`time_range`、`people`。10 次都解析失败时，整句问题当主查询。
 4. `ensure_ask_index` 补两个库里缺的检索向量。库不存在就跳过这一侧。
 5. 主查询、改写和各字段子查询各嵌一次向量（同文本只算一次，10 条一批）。
-6. 两栏并发，各自打开自己的库：
-   - 图谱：字段域（事件单元、环境、物体、时段、行政区地点、OCR、EXIF 时间、人脸聚类名）→ 交叉选片 → 前 5 张种子沿对应边扩展 → `pattern` 与 `baseline` 知识。
-   - Baseline：`photo_info` 各字段向量和 EXIF 日期 → 同样的交叉选片 → 只有 `omniquery` 知识。不扩展。
-7. 每栏把选中照片的时间、地点、描述文字和知识文本一起交给 `qwen3.8-flash`（关闭思考，不附图像）。模型失败时该栏 `answer` 为空、`error` 有原因，照片和知识仍返回。另一栏不受影响。
+6. 两栏并发，各自打开自己的库。显式时间/地点先取约束交集；无显式约束时取所有域的并集，单域命中即可入池，完整候选不截断：
+   - 图谱：字段域（事件单元、环境、物体、时段、行政区地点、OCR、EXIF 时间、人脸聚类名）→ 约束选片 → 新排序与旧交叉选片的前 5 张种子分别沿边扩展、去重 → `pattern` 与 `baseline` 知识。
+   - Baseline：`photo_info` 各字段向量、地点精确文本和 EXIF 日期 → 同样的约束选片 → 只有 `omniquery` 知识。不扩展。
+7. 每栏按检索域分组、照片详情去重，把每批默认 96 张的时间、地点、描述交给 `qwen3.8-flash`（关闭思考，不附图像）。所有批次都生成部分结果后再汇总，知识进入单批回答或最终汇总。模型失败时该栏 `answer` 为空、`error` 有原因，照片和知识仍返回。另一栏不受影响。
 8. `assign_slots` 把图谱放左、baseline 放右。结果追加到 `ask_log.jsonl`。
 9. 页签按 `panel.slot` 画两栏。回答经 `renderAnswer`（`web/markdown.js:57`）：marked → DOMPurify → 把本栏证据里的 `[P..]`、`[K..]` 换成引用标签。悬停高亮同栏缩略图或知识条目。
 

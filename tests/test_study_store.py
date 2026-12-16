@@ -32,7 +32,7 @@ def test_create_session_writes_header(root):
     assert set(env) == {"git_commit", "git_dirty", "models", "retrieval", "run", "baseline_meta"}
     assert env["baseline_meta"] is None
     assert set(env["retrieval"]) >= {
-        "photo_limit", "knowledge_limit", "expand_limit", "knowledge_min_score",
+        "photo_batch_size", "knowledge_limit", "expand_limit", "knowledge_min_score",
         "seed_count", "domain_limit", "address_edge_min_weight", "edge_min_weight",
     }
     assert set(env["models"]) == {"plan", "answer", "embedding", "vlm", "ocr"}

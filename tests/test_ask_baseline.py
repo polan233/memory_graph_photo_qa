@@ -19,7 +19,8 @@ def test_baseline_evidence_uses_only_baseline_db(ask_run):
     path, plan, qvec = _setup(ask_run)
     (path.parent / "graph.db").unlink()
     out = baseline_evidence(path, plan, qvec, photo_limit=1, knowledge_limit=6)
-    assert [(p["photo_id"], p["expanded"]) for p in out["photos"]] == [(1, False)]
+    assert {p["photo_id"] for p in out["photos"]} == {1, 4}
+    assert all(not p["expanded"] for p in out["photos"])
     assert out["photos"][0]["text"] == "在咖啡馆喝咖啡"
     assert out["photos"][0]["location"] == "中国上海市"
     assert out["photos"][0]["image_path"].endswith("p1.jpg")
@@ -32,7 +33,7 @@ def test_location_domain_reads_address_text(ask_run):
 
     path, plan, qvec = _setup(ask_run)
     hits = baseline_domains(connect_baseline_db(path), plan, qvec)["location"]
-    assert set(sorted(hits, key=hits.get, reverse=True)[:2]) == {1, 4}
+    assert hits == {1: 1.0, 4: 1.0}
 
 
 def test_exif_range_hits(ask_run):

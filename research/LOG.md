@@ -174,3 +174,23 @@
 - **用户规则**：「本机数据分析使用python」。已写入 `research-assistant/profile.md` 与 `~/.cursor/rules/data-analysis-python.mdc`。
 - **影响**：分析计划的敏感性模型从 R `ordinal::clmm` 改为 `statsmodels` 的 `MixedLM`（主）与 `OrderedModel`（稳健性），`EXPERIMENT_PLAN.md` 第 10 节与交接清单 G7 已改，并通知 G7 agent。
 - **结果（同日）**：A4 用 pro（本机 `.env` 一致）。按组提交 6 次（`96f79a3`…`68e3f63`），撤回空白改动和 `.gitignore` 的 `research` 一行，研究档案纳入 git。`pytest` 335 passed，工作区干净。
+
+
+## 2026-12-16 — Ask 完整候选的分批与并发时延回归
+
+- **问题**：问答检索优化保留全部候选后是否变得过慢；在不减少照片的前提下，批次并发和批大小能把时延降到什么水平。
+- **做法**：用同一 `wxxtest` 16 题与 `mydtest` 13 题、历史 plan 和数据库，对比旧 8 张版、完整候选 24 张串行、24 张并发 2、48 张并发 2。指标是每题双栏关键路径 `max(retrieve_ms + answer_ms)` 的 mean/p50/p90/max、分阶段耗时、实际回放墙钟；同时检查照片序列、错误和批次完整性。用户确认后依次运行 29 题全量真实模型复测。
+- **证据**：`outputs/ask_regression/baseline-*.jsonl`、`final-*.jsonl`、`parallel2-*.jsonl`、`batch48-*.jsonl`；`outputs/ask_latency_regression.md`；`scripts/analyze_ask_latency.py`。完整单测 531 passed。
+- **结果**：旧版关键路径平均 3.55s、p90 5.00s；24 张串行 15.03s、21.62s；24 张并发 2 为 11.57s、18.62s；48 张并发 2 为 8.90s、14.43s。48 张配置实际墙钟（另含查询向量）平均 9.39s、p90 15.35s、最大 24.08s。两种并发配置与串行照片序列完全一致，无错误或批次遗漏。
+- **结论**：采用 48 张/批、每栏并发 2，默认可用 `MGX_ASK_ANSWER_BATCH_CONCURRENCY=1` 回退串行。并发主要改善回答阶段，检索均值仍约 0.34–0.36s。完整候选仍比旧 8 张版慢，不能把本轮结果表述为已恢复旧时延；最慢长回答题仍超过 20s。
+- **确定程度**：verified（同题真实回放、脚本输出与单测）；对参与者体感的判断未测。
+
+
+## 2026-12-16 — Qwen / DeepSeek 与单批流水线时延质量对照
+
+- **问题**：在完整候选基础上，回答模型、批大小和混合模型流水线哪一种更接近多数 5–10 秒，同时保持回答质量。
+- **做法**：六类代表题以相同 plan、检索证据和 Prompt 对比 Qwen 48、DeepSeek 48、DeepSeek 分批加 Qwen 汇总、Qwen 96；随后用 Qwen 96 和简单 500 字/复杂 1000 字口径跑 29 题全量。指标为关键路径 mean/p50/p90/max、照片序列、批次完整性及关键回答人工审阅。
+- **证据**：`outputs/ask_regression/qwen48-current-*`、`ds48-*`、`hybrid48-*`、`qwen96-complex-*`、`qwen96-full-*`；`outputs/ask_latency_regression.md`；`docs/superpowers/specs/2026-12-16-ask-latency-optimization-design.md`。
+- **结果**：代表题 Qwen 48 平均/中位 11.66/11.51s，DeepSeek 48 为 9.91/7.18s，混合模型为 8.84/9.63s；Qwen 96 复杂长度口径为 5.90/6.33s，最大 8.62s。全量 Qwen 96 平均 6.52s、p50 5.33s、p90 11.24s、最大 23.95s，58 个结果无错误、无批次遗漏，照片序列与 48 一致。
+- **结论**：采用 Qwen 96、每栏并发 2 作为默认；不切换 DeepSeek 默认，也不引入混合模型。DeepSeek 多数题比 Qwen 48 快，但有元话语、排除项冗余、过度质疑和慢响应离群值。Qwen 96 的收益主要来自 57/58 个面板可单次回答、避免汇总调用。最慢 3632 字长答仍需作为长尾披露。
+- **确定程度**：verified（同题真实回放、完整性检查、人工抽查与 113 项 Ask 测试）；参与者体感未测。

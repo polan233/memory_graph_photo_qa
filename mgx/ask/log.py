@@ -30,6 +30,10 @@ def log_record(result: dict[str, Any]) -> dict[str, Any]:
                 "cited_photo_ids": p["cited_photo_ids"],
                 "cited_knowledge_ids": p["cited_knowledge_ids"],
                 "domain_hits": p["domain_hits"],
+                "candidate_photo_count": p.get("candidate_photo_count", len(p["photos"])),
+                "prompt_batch_count": p.get("prompt_batch_count", 0),
+                "prompt_batches": p.get("prompt_batches", []),
+                "answer_batch_concurrency": p.get("answer_batch_concurrency", 1),
                 "timings": p["timings"],
                 "error": p["error"],
             }

@@ -9,7 +9,8 @@ PLAN = {"main_query": "在上海喝咖啡", "paraphrases": ["上海的咖啡馆"
 
 @pytest.fixture
 def run(ask_run, monkeypatch):
-    monkeypatch.setenv("MGX_ASK_PHOTO_LIMIT", "1")
+    monkeypatch.delenv("MGX_ASK_PHOTO_LIMIT", raising=False)
+    monkeypatch.setenv("MGX_ASK_PHOTO_BATCH_SIZE", "24")
     return ask_run
 
 
@@ -31,11 +32,11 @@ def test_ask_returns_two_panels_and_logs(run):
     out = _ask(run)
     assert [(p["slot"], p["method"]) for p in out["panels"]] == [("left", "graph"), ("right", "baseline")]
     left, right = out["panels"]
-    assert [(p["photo_id"], p["expanded"]) for p in left["photos"]] == [(1, False), (4, True)]
+    assert [(p["photo_id"], p["expanded"]) for p in left["photos"]] == [(1, False), (4, False)]
     assert left["photos"][0]["url"] == f"/media/{run[0]}/photo/1"
     assert [k["id"] for k in left["knowledge"]] == ["k_pat"]
     assert left["cited_knowledge_ids"] == ["k_pat"] and right["cited_knowledge_ids"] == ["b_omni"]
-    assert [p["photo_id"] for p in right["photos"]] == [1]
+    assert {p["photo_id"] for p in right["photos"]} == {1, 4}
     assert left["error"] is None and right["error"] is None
     assert set(left["timings"]) == {"retrieve_ms", "answer_ms"}
 
@@ -44,7 +45,7 @@ def test_ask_returns_two_panels_and_logs(run):
     record = json.loads(lines[0])
     assert record["query_id"] == out["query_id"]
     assert record["slots"] == {"left": "graph", "right": "baseline"}
-    assert record["panels"]["graph"]["photos"] == [{"photo_id": 1, "expanded": False}, {"photo_id": 4, "expanded": True}]
+    assert record["panels"]["graph"]["photos"] == [{"photo_id": 1, "expanded": False}, {"photo_id": 4, "expanded": False}]
     assert all(p["in_pool"] for p in left["photos"] if not p["expanded"])
     assert "in_pool" not in lines[0] and "matched_domains" not in lines[0]
     assert record["panels"]["baseline"]["knowledge_ids"] == ["b_omni"]
@@ -81,7 +82,7 @@ def test_ask_accepts_slots_and_exposes_calls(run):
     assert result["plan_call"]["raw"] == PLAN
     assert result["plan_call"]["model"]
     for panel in result["panels"]:
-        assert "照片：" in panel["prompt"]
+        assert "照片详情" in panel["prompt"]
         assert panel["raw_reply"] == "在上海喝过咖啡 [P1][K1]"
         assert panel["model"]
     line = json.loads(_log_lines(run)[-1])
@@ -146,7 +147,31 @@ def test_ask_without_exif_does_not_error(run):
 def test_retrieval_params_reads_env(monkeypatch):
     from mgx.ask.service import retrieval_params
 
+    monkeypatch.delenv("MGX_ASK_PHOTO_BATCH_SIZE", raising=False)
+    monkeypatch.delenv("MGX_ASK_PHOTO_LIMIT", raising=False)
     monkeypatch.setenv("MGX_ASK_EXPAND_LIMIT", "2")
+    assert retrieval_params()["photo_batch_size"] == 96
+    monkeypatch.setenv("MGX_ASK_PHOTO_LIMIT", "16")
+    assert retrieval_params()["photo_batch_size"] == 16
+    monkeypatch.setenv("MGX_ASK_PHOTO_BATCH_SIZE", "5")
     params = retrieval_params()
+    assert params["photo_batch_size"] == 5
     assert params["expand_limit"] == 2
-    assert set(params) == {"photo_limit", "knowledge_limit", "expand_limit", "knowledge_min_score"}
+    assert set(params) == {"photo_batch_size", "knowledge_limit", "expand_limit", "knowledge_min_score"}
+
+
+def test_ask_batches_all_candidates_and_logs_batch_membership(run, monkeypatch):
+    monkeypatch.setenv("MGX_ASK_PHOTO_BATCH_SIZE", "1")
+    out = _ask(run)
+    for panel in out["panels"]:
+        ids = [photo["photo_id"] for photo in panel["photos"]]
+        assert len(ids) >= 2
+        assert panel["candidate_photo_count"] == len(ids)
+        assert panel["prompt_batch_count"] == len(ids)
+        assert panel["prompt_batches"] == [[pid] for pid in ids]
+    record = json.loads(_log_lines(run)[-1])
+    for panel in record["panels"].values():
+        ids = [photo["photo_id"] for photo in panel["photos"]]
+        assert panel["candidate_photo_count"] == len(ids)
+        assert panel["prompt_batch_count"] == len(ids)
+        assert panel["prompt_batches"] == [[pid] for pid in ids]

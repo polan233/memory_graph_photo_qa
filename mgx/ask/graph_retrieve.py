@@ -10,10 +10,10 @@ from typing import Any, Iterable
 
 from mgx.ask.index import GRAPH_KNOWLEDGE_TYPES, graph_unit_vectors, search_knowledge, top_scores
 from mgx.ask.plan import domain_queries
-from mgx.ask.select import domain_scores, select_photos
+from mgx.ask.select import candidate_pool, constraint_photo_ids, domain_scores, select_photos
 from mgx.graph.schema import NODE_TYPE_MEMORY, connect_graph_db
 from mgx.mining.labels import photo_persons
-from mgx.retrieve.nl import _place_match, _time_struct_hits, cross_select_pool
+from mgx.retrieve.nl import _place_match, _time_struct_hits, cross_select_photos
 
 DOMAIN_LIMIT = 30
 SEED_COUNT = 5
@@ -161,6 +161,7 @@ def _photo_details(conn: sqlite3.Connection, photo_ids: list[int]) -> dict[int, 
             "time": (payload.get("time") or {}).get("absolute") or "",
             "location": (payload.get("location") or {}).get("full") or "",
             "text": payload.get("ai_event") or "",
+            "ocr": payload.get("all_text") or "\n".join(payload.get("text_blocks") or []),
         }
     return out
 
@@ -180,13 +181,19 @@ def graph_evidence(
         hits = graph_domains(conn, plan, qvec)
         photos = select_photos(hits, limit=photo_limit)
         selected = [p["photo_id"] for p in photos]
-        allowed = set(hits["time_range"]) if plan["time_range"] else None
+        allowed = constraint_photo_ids(hits)
         photos += expand_by_edges(
             conn, selected[:SEED_COUNT], domains=hits.keys(), exclude=set(selected), allowed=allowed, limit=expand_limit
         )
+        legacy_seeds = cross_select_photos(hits, nl_key="main", limit=8)[:SEED_COUNT]
+        if legacy_seeds != selected[:SEED_COUNT]:
+            photos += expand_by_edges(
+                conn, legacy_seeds, domains=hits.keys(),
+                exclude={p["photo_id"] for p in photos}, allowed=allowed, limit=expand_limit,
+            )
         details = _photo_details(conn, [p["photo_id"] for p in photos])
         photos = [{**p, **details.get(p["photo_id"], {})} for p in photos]
-        pool = cross_select_pool(hits, nl_key="main")
+        pool = candidate_pool(hits)
         for photo in photos:
             pid = photo["photo_id"]
             photo["matched_domains"] = domain_scores(hits, pid)

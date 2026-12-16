@@ -30,7 +30,9 @@ def _env_float(name: str, default: float) -> float:
 
 def retrieval_params() -> dict[str, Any]:
     return {
-        "photo_limit": _env_int("MGX_ASK_PHOTO_LIMIT", 8),
+        "photo_batch_size": _env_int(
+            "MGX_ASK_PHOTO_BATCH_SIZE", _env_int("MGX_ASK_PHOTO_LIMIT", 96)
+        ),
         "knowledge_limit": _env_int("MGX_ASK_KNOWLEDGE_LIMIT", 8),
         "expand_limit": _env_int("MGX_ASK_EXPAND_LIMIT", 4),
         "knowledge_min_score": _env_float("MGX_ASK_KNOWLEDGE_MIN_SCORE", 0.55),
@@ -41,12 +43,12 @@ def _retrieve(method: str, db_path: Path, plan: dict, qvec: dict) -> dict[str, A
     params = retrieval_params()
     if method == "graph":
         return graph_evidence(
-            db_path, plan, qvec, photo_limit=params["photo_limit"],
+            db_path, plan, qvec, photo_limit=params["photo_batch_size"],
             expand_limit=params["expand_limit"], knowledge_limit=params["knowledge_limit"],
             knowledge_min_score=params["knowledge_min_score"],
         )
     return baseline_evidence(
-        db_path, plan, qvec, photo_limit=params["photo_limit"], knowledge_limit=params["knowledge_limit"],
+        db_path, plan, qvec, photo_limit=params["photo_batch_size"], knowledge_limit=params["knowledge_limit"],
         knowledge_min_score=params["knowledge_min_score"],
     )
 
@@ -74,7 +76,9 @@ def _panel(method: str, run_id: str, rdir: Path, question: str, plan: dict, qvec
         for photo in out["photos"]:
             photo["url"] = f"/media/{run_id}/photo/{photo['photo_id']}"
         start = time.perf_counter()
-        out.update(answer_question(question, out, generate=generate))
+        out.update(answer_question(
+            question, out, generate=generate, batch_size=retrieval_params()["photo_batch_size"],
+        ))
         out["timings"]["answer_ms"] = _ms(start)
     except Exception as exc:  # a failing panel must not blank the other one
         out["error"] = f"{type(exc).__name__}: {exc}"

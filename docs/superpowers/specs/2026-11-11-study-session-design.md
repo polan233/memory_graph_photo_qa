@@ -132,7 +132,7 @@ left = first if k % 2 == 0 else other(first)
 
 - `git_commit`、`git_dirty`（`git status --porcelain` 非空）
 - `models`：`plan`（`ask_plan_model()`）、`answer`（`ask_answer_model()`）、`embedding`（`TEXT_EMBED_MODEL`）、`vlm`（`vlm_model()`）、`ocr`（`ocr_model()`）
-- `retrieval`：`service.retrieval_params()` 的生效值（`photo_limit`、`knowledge_limit`、`expand_limit`、`knowledge_min_score`）
+- `retrieval`：`service.retrieval_params()` 的生效值（`photo_batch_size`、`knowledge_limit`、`expand_limit`、`knowledge_min_score`）
 - `run`：`photo_count`，`graph_knowledge`（`akb_knowledge` 按 `knowledge_type` 计数），`baseline_knowledge`（同上），`graph_db_mtime`、`baseline_db_mtime`
 
 `answer_shown.methods` 以方法名为键，每个值是该栏完整结果：`answer`、`model`、`prompt`、`raw_reply`、`photos`（`ask()` 返回的完整照片对象，含 `text`、`time`、`location`、`expanded`、`via`、`matched_domains`、`expand_score`）、`knowledge`（完整条目）、`cited_photo_ids`、`cited_knowledge_ids`、`domain_hits`、`timings`、`error`。
