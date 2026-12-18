@@ -1,6 +1,7 @@
 (() => {
   const SLOTS = ["A", "B"];
   const SCORES = ["upa", "upc"];
+  const INDEPENDENT_QA_NOTE = "本页不支持多轮对话，每次问答相互独立。请在一个问题中写清时间、地点、人物等完整条件。";
   const SKIP_REASONS = [
     ["typo", "问题打错了"],
     ["unrelated", "与照片无关"],
@@ -144,7 +145,11 @@
     const screen = $("screen");
     screen.innerHTML = "";
     const wrap = el("article", "intro");
-    wrap.append(el("h1", "", "照片问答"), el("p", "lead", rubric.intro));
+    wrap.append(
+      el("h1", "", "照片问答"),
+      el("p", "lead", rubric.intro),
+      el("p", "note", INDEPENDENT_QA_NOTE),
+    );
     appendScales(wrap);
     const start = el("button", "", "开始");
     start.addEventListener("click", async () => {
@@ -209,7 +214,7 @@
     sendBtn.type = "submit";
     row.append(input, sendBtn);
     if (hints) form.append(hints);
-    form.append(row);
+    form.append(el("p", "hint", INDEPENDENT_QA_NOTE), row);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (askingLocal || (view && view.current)) return;

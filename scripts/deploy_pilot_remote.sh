@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Deploy wxxtest pilot study UI to yulingsun.com /lab/project/pilot/.
+# Deploy the selected pilot study run to yulingsun.com /lab/project/pilot/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-RUN_ID="46f745aa-f900-4029-ad05-84d5f080c838"
+RUN_ID="${MGX_PILOT_RUN_ID:-46f745aa-f900-4029-ad05-84d5f080c838}"
 REMOTE_HOST="${MGX_PILOT_HOST:-root@47.117.77.221}"
 SSH_KEY="${MGX_PILOT_SSH_KEY:-$HOME/.ssh/polan}"
 REMOTE_ROOT="/opt/mgx-pilot"
@@ -12,7 +12,6 @@ SSH=(ssh -o IPQoS=none -o IdentitiesOnly=yes -o BatchMode=yes -i "${SSH_KEY}")
 RSYNC_SSH="ssh -o IPQoS=none -o IdentitiesOnly=yes -o BatchMode=yes -i ${SSH_KEY}"
 
 cd "${ROOT}"
-test -f .env
 
 echo "[1/6] sync code"
 "${SSH[@]}" "${REMOTE_HOST}" "mkdir -p ${REMOTE_ROOT}/{data/runs/${RUN_ID}/cache,data/study_sessions,deploy}"
@@ -23,7 +22,7 @@ rsync -az --delete \
   -e "${RSYNC_SSH}" \
   "${ROOT}/" "${REMOTE_HOST}:${REMOTE_ROOT}/src/"
 
-echo "[2/6] sync wxxtest run artifacts (~2.9G)"
+echo "[2/6] sync run artifacts for ${RUN_ID}"
 rsync -az -e "${RSYNC_SSH}" \
   "${ROOT}/data/runs/${RUN_ID}/run.db" \
   "${ROOT}/data/runs/${RUN_ID}/graph.db" \
@@ -41,19 +40,10 @@ rsync -az -e "${RSYNC_SSH}" \
   "${ROOT}/data/run_labels.json" \
   "${REMOTE_HOST}:${REMOTE_ROOT}/data/run_labels.json"
 
-echo "[3/6] .env, rewrite paths, pip install"
-rsync -az -e "${RSYNC_SSH}" "${ROOT}/.env" "${REMOTE_HOST}:${REMOTE_ROOT}/.env.src"
+echo "[3/6] verify remote config, rewrite paths, pip install"
 "${SSH[@]}" "${REMOTE_HOST}" "bash -s" <<EOF
 set -euo pipefail
-SRC_KEY=\$(grep -E '^DASHSCOPE_API_KEY=' ${REMOTE_ROOT}/.env.src | head -1 | cut -d= -f2-)
-test -n "\${SRC_KEY}"
-cat > ${REMOTE_ROOT}/.env <<ENV
-DASHSCOPE_API_KEY=\${SRC_KEY}
-MGX_DATA_ROOT=${REMOTE_ROOT}/data
-MGX_PUBLIC_PREFIX=${PREFIX}
-MGX_SKIP_EMBEDDING=0
-ENV
-rm -f ${REMOTE_ROOT}/.env.src
+test -s ${REMOTE_ROOT}/.env
 /root/miniconda3/envs/remiassist/bin/python - <<'PY'
 import sqlite3
 from pathlib import Path
