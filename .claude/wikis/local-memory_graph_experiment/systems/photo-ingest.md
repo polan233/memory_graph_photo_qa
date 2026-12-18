@@ -16,6 +16,7 @@
 - `localize_admin`（`mgx/photo_io/geo_names.py`）：只处理 `source='reverse_geocode'`，把 (country, province, city, district, township) 用一次文本模型调用（`TOPIC_TEXT_MODEL`，默认 `qwen3.8-max`）逐级翻成常用简体中文名，prompt 不调整层级，每个名字留在原字段上；罗马字原名与上一级相同的级（东京的 city=state）直接沿用上一级的译名，保证不同元组里同一个都道府县译名一致。结果缓存在 `(MGX_CACHE_ROOT 或 MGX_DATA_ROOT)/cache/geo_names_zh.json`（已 gitignore），跨 run 共用，键是 `v<GEO_NAMES_VERSION>|country|province|city|district|township`，改 prompt 或离线层级规则时把版本号加一，旧条目自然失效。线程锁只包住查缓存和写缓存（写时与文件当前内容合并，按进程号+线程号命名的临时文件替换，CLI 与 Flask 同时写不冲突），模型调用在锁外，同一元组并发未命中时可能各调一次；缓存文件损坏或读不了时记 warning、当空缓存，下次写入覆盖。回复必须五个键都是字符串，且每级「非空」与输入一致（输入空的级必须回空，输入有的级不能回空），否则算失败、不缓存。成功时五级名字换成中文，`formatted_address` 按高德风格无分隔拼接、与上一级同名的级跳过（如 `日本京都府京都市岚山`、`日本东京都文京区汤岛`），罗马字原名留在 `name_en`。缓存未命中且没有 `DASHSCOPE_API_KEY`、或模型调用失败时原样返回罗马字，不抛异常，也不缓存，下次入库会重试。高德结果不经过这一步
 - 离线来源的局限：township 是 geonames 的最近居民点，上面几级跟着这个居民点走，不是真实区划，层级只是近似，够地点边用即可。东京以外没有区级，同市不同居民点只在 city 级相交；county 为空时 city 也为空，相似度比较时按 province 补
 - `embed_jpeg_path`（`mgx/photo_io/embedding.py`）：调用异常和 HTTP 429/5xx 按同样的 1 s 起翻倍、单次最多 60 s、累计最多等 60 s、最多 10 次重试；其他 4xx、200 但没有向量和重试耗尽都记 warning 返回 None（该照片没有向量，视觉边跳过它），不抛异常
+- `deduplicate_embeddings`（`mgx/photo_io/dedup.py`）：按 manifest 顺序与已保留代表图比较，视觉 embedding 余弦相似度 ≥0.9 的后续照片记为重复。每组连拍/近重复只保留最早的代表图；没有向量的照片保留
 - `connect_run_db` / `upsert_photo`（`mgx/photo_io/db.py`）：`photos` 表含 `jpeg_path`、`exif_time`、`address_full`、`address_nearest_poi`、`address_admin_json`、`gps_lat`、`gps_lon`
 
 `NO_METADATA=1` 时 `extract_photo_metadata` 返回空字典。
@@ -29,8 +30,11 @@
   → JPEG 缓存 cache/jpeg/
   → extract_photo_metadata（EXIF，失败则 PIL）
   → 逆地理（有 GPS）：高德（AMAP_WEB_KEY，仅境内）→ 离线 reverse_geocode → localize_admin 译成中文
-  → run.db photos
+  → 视觉 embedding ≥0.9 近重复去重，同步过滤 manifest
+  → run.db photos（仅保留代表图）
 ```
+
+去重后的 manifest 只含保留照片，`photo_count` 为保留数，`deduplication` 记录阈值、原输入数、重复数和报告路径。`dedup.json` 记录每个重复照片对应的保留 id、路径与相似度。源图片不删除，已有 run 不自动迁移。
 
 无 GPS 时地址字段为空。有 GPS 时离线库总能给出城市级结果，所以 `address_admin_json` 基本都有。离线地名译成简体中文后和高德用同一种语言、同一套层级，境内外照片在地点边、挖掘维度、时段命名、证据和检索里按同样的方式比较；只有翻译失败的照片保留罗马字。
 

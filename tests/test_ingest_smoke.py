@@ -126,3 +126,59 @@ def test_missing_dashscope_key_warns(tmp_path, monkeypatch, caplog):
     with caplog.at_level("WARNING"):
         assert embedding.embed_jpeg_path(photo) is None
     assert "DASHSCOPE_API_KEY" in caplog.text
+
+
+def test_ingest_deduplicates_before_downstream_and_preserves_audit(tmp_path, monkeypatch):
+    from mgx.photo_io import ingest
+    from mgx.photo_io.manifest import load_manifest
+
+    monkeypatch.setenv("NO_METADATA", "1")
+    photos = [tmp_path / f"p{i}.jpg" for i in range(3)]
+    for photo in photos:
+        _write_min_jpeg(photo)
+    vectors = {
+        photos[0]: [1.0, 0.0],
+        photos[1]: [0.95, 0.3122499],
+        photos[2]: [0.0, 1.0],
+    }
+    monkeypatch.setattr(ingest, "ensure_jpeg_preview", lambda source, _jpeg_dir: source)
+    monkeypatch.setattr(
+        ingest,
+        "embedding_json_for_jpeg",
+        lambda path: json.dumps(vectors[path]),
+    )
+    run_id = create_run(photos, data_root=tmp_path)
+
+    first = ingest_run(run_id, data_root=tmp_path)
+
+    assert first["photo_count"] == 2
+    assert first["duplicate_count"] == 1
+    conn = sqlite3.connect(first["run_db"])
+    ids = [row[0] for row in conn.execute("SELECT id FROM photos ORDER BY id")]
+    conn.close()
+    assert ids == [1, 3]
+    assert all(photo.is_file() for photo in photos)
+
+    manifest = load_manifest(run_id, data_root=tmp_path)
+    assert [p["id"] for p in manifest["photos"]] == [1, 3]
+    assert manifest["photo_count"] == 2
+    assert manifest["deduplication"]["threshold"] == 0.9
+    assert manifest["deduplication"]["input_photo_count"] == 3
+    assert manifest["deduplication"]["duplicate_count"] == 1
+
+    report_path = run_dir(run_id, data_root=tmp_path) / "dedup.json"
+    report_text = report_path.read_text()
+    report = json.loads(report_text)
+    assert report["embedding_model"] == "tongyi-embedding-vision-flash"
+    assert report["kept_photo_ids"] == [1, 3]
+    assert report["duplicates"][0]["photo_id"] == 2
+    assert report["duplicates"][0]["kept_photo_id"] == 1
+    assert report["duplicates"][0]["path"] == str(photos[1].resolve())
+
+    second = ingest_run(run_id, data_root=tmp_path)
+    assert second["duplicate_count"] == 0
+    assert report_path.read_text() == report_text
+    assert load_manifest(run_id, data_root=tmp_path)["deduplication"] == manifest["deduplication"]
+    conn = sqlite3.connect(second["run_db"])
+    assert conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0] == 2
+    conn.close()

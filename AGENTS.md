@@ -88,6 +88,8 @@ conda run -n remiassist pytest tests/ -q
 
 模型调用用线程并发，`MGX_CONCURRENCY` 控制每个线程池的 worker 数（默认 8，设 1 退回顺序执行）。入库、VLM、打标签、图谱滑窗知识、OmniQuery 每窗口调用都走 `mgx/concurrency.py` 的 `thread_map`，结果按输入顺序返回。入库例外：worker 数由 `MGX_INGEST_CONCURRENCY`（默认 3）单独控制，因为每张照片都调高德逆地理，高德 key 的 QPS 上限通常很低。Ask 的回答照片批次也走 `thread_map`，每栏 worker 由 `MGX_ASK_ANSWER_BATCH_CONCURRENCY` 单独控制（默认 2，设 1 串行），汇总等待全部批次。SQLite 读写都留在调用线程，人脸检测仍是顺序执行。
 
+新 run 入库时按 manifest 顺序做视觉近重复去重：照片与已保留代表图的 embedding 余弦相似度 ≥0.9 时跳过，每组连拍/近重复只保留最早的代表图进入 run.db、过滤后的 manifest 及后续 Memory Graph 和 OmniQuery baseline。没有向量的照片保留，源图片不删除；`dedup.json` 和 manifest 的 `deduplication` 字段记录审计信息。已有 run 不自动迁移。
+
 OmniQuery baseline 不调用视觉模型。先跑完流水线的 `vlm_semantics`，再：
 
 ```bash

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,13 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def write_manifest(run_id: str, manifest: dict[str, Any], *, data_root: Path) -> None:
+    path = manifest_path(run_id, data_root=data_root)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def create_run(photo_paths: list[Path], *, data_root: Path) -> str:
     run_id = str(uuid.uuid4())
     base = run_dir(run_id, data_root=data_root)
@@ -50,10 +58,7 @@ def create_run(photo_paths: list[Path], *, data_root: Path) -> str:
         "photo_count": len(photos),
         "photos": photos,
     }
-    manifest_path(run_id, data_root=data_root).write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    write_manifest(run_id, manifest, data_root=data_root)
     return run_id
 
 

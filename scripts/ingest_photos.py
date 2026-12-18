@@ -49,6 +49,8 @@ def main() -> int:
         data_root=args.data_root,
     )
     print(f"run_id={run_id} photo_count={result['photo_count']} run_db={result['run_db']}")
+    if result.get("duplicate_count", 0):
+        print(f"duplicate_count={result['duplicate_count']}")
     return 0
 
 

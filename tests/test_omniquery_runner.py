@@ -215,3 +215,34 @@ def test_is_multi_days_null_string_and_bool_mapping():
     insert_contexts(conn, [{"event_name": str(i), "is_multi_days": v} for i, v in enumerate(values)] + [{"event_name": "missing"}])
     got = [r[0] for r in conn.execute("SELECT is_multi_days FROM composite_contexts ORDER BY id")]
     assert got == [None, 1, 1, 1, 0, 0, 1, 0, None]
+
+
+def test_runner_uses_only_kept_photos_after_ingest_dedup(tmp_path: Path, monkeypatch):
+    from mgx.photo_io import ingest
+    from mgx.photo_io.ingest import ingest_run
+
+    monkeypatch.setenv("NO_METADATA", "1")
+    photos = [tmp_path / f"dedup-{i}.jpg" for i in range(3)]
+    for photo in photos:
+        photo.write_bytes(b"jpeg")
+    vectors = {
+        photos[0]: [1.0, 0.0],
+        photos[1]: [0.95, 0.3122499],
+        photos[2]: [0.0, 1.0],
+    }
+    monkeypatch.setattr(ingest, "ensure_jpeg_preview", lambda source, _jpeg_dir: source)
+    monkeypatch.setattr(ingest, "embedding_json_for_jpeg", lambda path: json.dumps(vectors[path]))
+    run_id = create_run(photos, data_root=tmp_path)
+    _write_vlm(tmp_path, run_id, 1)
+    _write_vlm(tmp_path, run_id, 3)
+    ingest_run(run_id, data_root=tmp_path)
+
+    result = run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True)
+
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    ids = [row[0] for row in conn.execute("SELECT photo_id FROM photo_info ORDER BY photo_id")]
+    paths = {row[0]: row[1] for row in conn.execute("SELECT photo_id, jpeg_path FROM photo_info")}
+    conn.close()
+    assert result["photo_count"] == 2
+    assert ids == [1, 3]
+    assert paths == {1: str(photos[0].resolve()), 3: str(photos[2].resolve())}
