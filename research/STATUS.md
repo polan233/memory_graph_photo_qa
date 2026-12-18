@@ -34,6 +34,16 @@
 
 ## 最近更新
 
+- 2026-12-18：实验流程修订为自由提问 → 休息 → 知识打分（人物命名作为前置）→ 访谈，移除情境提示；RQ4 保留独立符合评分与知识回放。
+
+- 2026-12-18：后续新 run 已接入 0.9 视觉近重复去重，manifest、`run.db`、Memory Graph 与 OmniQuery baseline 只保留各组代表图；`dedup.json` 记录审计。全量 542 passed，yrdtest 只读复算 1479 保留/317 判重。已有 run 不迁移。
+
+- 2026-12-18：核查照片 embedding 去重：当前实验入库只计算向量并建 `vision_edge`，没有接入原预处理的相似删图；yrdtest 1796 向量齐全，按默认 0.95 复算会删 99 张。拍立得翻拍低于阈值，事件级去重仍需另做。
+
+- 2026-12-18：完成 yrdtest 原图 good/bad case 审阅，确认人物识别断链、拍立得翻拍重复证据、事件计数与回答日期保真问题；详见 `data/study_exports/yrdtest_pilot/case_review.md`。
+
+- 2026-12-18：yrdtest 远程 pilot（14 提交/2 跳过）已拉回并完成回放与描述分析。图谱/滑窗 UPA 4.07/3.71、UPC 4.14/3.79；回放 `data/study_exports/yrd-pilot-qa-researcher.html`，汇总 `data/study_exports/yrdtest_pilot/pilot_summary.md`。n=1，不作推断。
+
 - 2026-12-16：Ask 完整候选最终采用 Qwen 96 张/批、每栏并发 2；29 题实测关键路径平均 6.52s、p50 5.33s、p90 11.24s，照片序列与批次完整性无回退。DeepSeek 与混合模型对照见 `outputs/ask_latency_regression.md` 和 `research/LOG.md` 同日条目。
 
 - 2026-12-16：完成 wxxtest 逐题回答审阅。图谱胜在扩展照片补充关键证据与覆盖，低分集中在人物误认、场景过度归纳、聚合遗漏和时间错误；详见 `research/LOG.md` 同日条目。

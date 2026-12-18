@@ -221,3 +221,58 @@
 - **结果**：代表题 Qwen 48 平均/中位 11.66/11.51s，DeepSeek 48 为 9.91/7.18s，混合模型为 8.84/9.63s；Qwen 96 复杂长度口径为 5.90/6.33s，最大 8.62s。全量 Qwen 96 平均 6.52s、p50 5.33s、p90 11.24s、最大 23.95s，58 个结果无错误、无批次遗漏，照片序列与 48 一致。
 - **结论**：采用 Qwen 96、每栏并发 2 作为默认；不切换 DeepSeek 默认，也不引入混合模型。DeepSeek 多数题比 Qwen 48 快，但有元话语、排除项冗余、过度质疑和慢响应离群值。Qwen 96 的收益主要来自 57/58 个面板可单次回答、避免汇总调用。最慢 3632 字长答仍需作为长尾披露。
 - **确定程度**：verified（同题真实回放、完整性检查、人工抽查与 113 项 Ask 测试）；参与者体感未测。
+
+
+## 2026-12-18 — yrdtest 远程 pilot 回放与描述分析
+
+- **问题**：拉取 yrdtest pilot 数据，建立可查看的问答回放，并分析两种方法的表现与失败原因。
+- **做法**：从远端 `study_sessions` 拉回 `yrd-pilot-20261217-135930.jsonl`（note 为 yrdtest pilot）；导出研究者版离线 HTML，并在浏览器验证题目导航、双栏回答和照片。导出 `ratings.csv`，做探索性题型编码并运行 `scripts/analyze_study.py`；逐题审阅回答、评分、评语、引用与扩展边。
+- **证据**：`data/study_sessions/yrd-pilot-20261217-135930.jsonl`；`data/study_exports/yrd-pilot-qa-researcher.html`；`data/study_exports/yrdtest_pilot/`。14 提交、2 跳过（均 unrelated）。图谱/滑窗 UPA 4.07/3.71，UPC 4.14/3.79，UPA≥4 为 71.4%/57.1%；规则胜 8/2/3/1，偏好 8/5/1。回放包含 16 题、1796 张照片，浏览器实际渲染正常，无缺图，约 100 MB。
+- **结论**：这一人上图谱在准确度、完整度和规则胜负上领先。8 道图谱胜题中 4 道引用扩展照片，人物边对高频同伴题、物件边对课程题较有帮助；爱好题的主要优势来自直接检索覆盖游戏、电脑 DIY 与篆刻。共同失败是戴贝雷帽女生身份题（两边 2/1）：当天 22 张照片已命中，但文本无帽子属性且无法跨照片确认同一人并关联姓名。时间线题图谱约 11498 字、引用 1678 张，UPC 高但输出过长。疫情题图谱虽 5/5，仍把实际为 2022-04-03 的 P1087–P1091 错写为 2021-11-09。
+- **确定程度**：文件、评分、引用、字数和浏览器验证为 verified；除第 1 题有参与者评语外，其余质量原因解释为 inferred。n=1，题型为 exploratory，不作跨人推断；未做 RQ3/RQ4。
+
+
+## 2026-12-18 — yrdtest 结合原图的 good / bad case 审阅
+
+- **问题**：只读回答和 caption 是否会误判系统能力；代表性好坏案例在原图上究竟说明什么。
+- **做法**：对 T1/T3/T4/T7/T8/T10/T15/T16 核对原图、EXIF、VLM cache、人脸 bbox、回答与评分；制作带照片编号的案例对照图。身份题覆盖当天 22 张照片，并标注 P261 的 InsightFace 检测框。
+- **证据**：`data/study_exports/yrdtest_pilot/case_review.md` 与 `case_photos/`。T15 原图分别支持游戏、电脑 DIY 和篆刻。T3 的 P1190/P952、P1192/P949 是同一拍立得的重复翻拍。T8 的 P261 清楚显示贝雷帽女生，`objects` 含“鸭舌帽”，但 caption 无帽子，且唯一人脸框在右侧男性；plan `people=[]`。T4 的 P1087–P1091 原图与 EXIF 都是 2022-04-03。
+- **结论**：T15 的多类别覆盖是图谱的真实优势，核心证据来自直接检索；T3 的人物边能识别拍立得内人脸，但翻拍不能算作独立社交事件。T7 滑窗以课程和实验原图提供更直接的学习证据。T8 是目标属性、人脸单元和回答证据之间的断链，不是照片未命中；“同人追踪”和“姓名识别”要分开。T1 需要事件去重与统计口径，T10 需要代表证据分层，T4 说明高分仍需日期一致性校验。
+- **更正**：前一条“文本无帽子属性”应细化为 caption 无帽子、`objects` 有近似的“鸭舌帽”，但该列表未进入回答证据。
+- **确定程度**：原图、EXIF、cache、bbox 与日志为 verified；评分原因和优化启示为 inferred。
+
+
+## 2026-12-18 — 照片 embedding 去重是否失效
+
+- **问题**：pipeline 开头有照片 embedding 相似度去重，为什么 yrdtest 仍有连拍和拍立得重复翻拍。
+- **做法**：追踪 `scan_photos → create_run → ingest_run → build_vision_edge`，对照 OmniQuery / 生产仓 `ImagePreprocessor` 的默认 0.95 阈值与贪心删除逻辑；直接读取 yrdtest 的 1796 个视觉向量，复算案例相似度和全库去重结果。
+- **证据**：当前实验仓 `mgx/photo_io/ingest.py:30` 对每张照片计算 embedding，`mgx/graph/edge_builders.py:132` 只用于 `vision_edge`；扫描、manifest 和入库没有相似删图调用。1796 张均有向量、1796 个 SHA-256 均不同。P266/P267=0.97213、P266/P269=0.958293、P268/P269=0.963218；P1190/P952=0.866267、P1192/P949=0.875959。按 0.95 对当前向量复算会删除 99 张（0.97 为 32、0.98 为 9、0.99 为 1）。
+- **结论**：当前实验 pipeline 没有接入原预处理的相似删图步骤，不是 embedding 缺失或相似度判断失效。当前 yrdtest 数据也不符合默认 0.95 已执行后的结果；历史上是否用更高阈值做过目录预处理，缺少阈值和删除日志，不能判定。拍立得翻拍低于 0.95，原本就会保留；连拍也有很多低于阈值，因此照片级去重不能替代事件级去重。
+- **确定程度**：当前代码、向量与复算 verified；历史目录预处理 unverified。
+
+
+## 2026-12-18 — 后续 run 接入 0.9 照片近重复去重
+
+- **问题**：将视觉 embedding 去重接入后续 Memory Graph 与 OmniQuery baseline，连拍/近重复每组只让最早保留的代表图进入后续 pipeline。
+- **做法**：按批准的 spec 与 plan，在 `ingest_run` 复用现有 embedding 结果，新增贪心去重纯函数；同步过滤 `run.db` 与 manifest，写 `dedup.json` 和 manifest `deduplication` 摘要。TDD 覆盖纯函数、入库、重复入库审计和 baseline 下游。
+- **证据**：`mgx/photo_io/dedup.py`、`mgx/photo_io/ingest.py`、`mgx/photo_io/manifest.py`、`tests/test_photo_dedup.py`、`tests/test_ingest_smoke.py`、`tests/test_omniquery_runner.py`；spec `docs/superpowers/specs/2026-12-18-photo-embedding-dedup-design.md`。全量 `MGX_SKIP_EMBEDDING=1 conda run -n remiassist pytest tests/ -q` 为 542 passed。yrdtest 1796 个既有向量只读复算：1479 保留、317 判重，与独立贪心参考一致。
+- **结论**：后续新 run 的两条 pipeline 只会读取各近重复组的代表图。阈值使用 `>=0.9`，只与已保留代表比较；无向量保留，源图不删，已有 run 不迁移。CLI 对旧返回结构缺省 `duplicate_count=0` 保持兼容。
+- **确定程度**：代码、测试和只读复算 verified；真实新 run 的模型在线入库未执行。
+
+- **收尾结果（同日）**：复审后提交 `a72c255`（`feat: 入库按 0.9 视觉相似度去重`），仅含本任务 12 个文件；共享文件只提交去重 hunk，其他 agent 改动未纳入。以 `HEAD + 暂存 diff` 的干净快照运行全量测试，532 passed。
+
+
+## 2026-12-18 — 实验流程保留知识打分，人物命名前置
+
+- **用户决定**：保留独立知识打分、独立符合评分、`knowledge_ratings.csv` 和知识回放；人物命名放进知识打分作为前置要求，不作为独立环节；移除情境提示，其余按已修改表格。
+- **做法**：更新 `EXPERIMENT_PLAN.md` 会话表为自由提问 → 休息 → 知识打分（含人物命名）→ 访谈；第 6 节明确先命名后评分，命名只用于显示替换、不回写图谱、不影响问答。删除情境提示文本，保留出题依据。流程约 85 分钟。
+- **确定程度**：verified（用户原话与当前文档）。
+
+
+## 2026-12-18 — 未提交改动全量收尾审阅
+
+- **问题**：整理并提交实验流程修订、baseline 容错与进度、准备页、独立问答部署和既有研究记录。
+- **做法**：按主题审阅全部未提交 diff；保留知识打分并将人物命名前置；移除情境提示；检查 baseline 缺字段容错、逐窗口进度、准备状态 API、部署 run 参数和 `.env` 排除。运行全量测试、部署脚本语法检查与真实准备页/API 验收。
+- **证据**：`MGX_SKIP_EMBEDDING=1 conda run -n remiassist pytest tests/ -q` 为 542 passed；`bash -n scripts/deploy_pilot_remote.sh` 通过；`git diff --check` 通过。真实 `/preparation/9c54f47f-34b0-471d-a8cb-791ee291e895` 返回 `ready`，页面显示 1796 photo_info、2499 knowledge、15 matrices。
+- **结论**：改动按 baseline 与准备进度、独立问答部署、实验流程与研究记录三组提交。最终实验流程为自由提问 → 休息 → 知识打分（人物命名前置）→ 访谈。
+- **确定程度**：测试、API 和浏览器渲染 verified。
