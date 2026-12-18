@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 from mgx.baseline.memories import info_to_memory, sort_memories
@@ -17,9 +20,27 @@ from mgx.llm import topic_text_model
 from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import load_manifest, run_dir
 from mgx.vlm.cache import load_vlm, vlm_cache_dir
-from mgx.vlm.extractor import GROUP_FIELDS, missing_groups
+from mgx.vlm.extractor import GROUP_FIELDS
 
 INFO_FIELDS = tuple(field for fields in GROUP_FIELDS.values() for field in fields)
+
+
+def _write_omniquery_progress(
+    base: Path, stage: str, completed: int, total: int, status: str = "running"
+) -> None:
+    path = base / "reports" / "omniquery_progress.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "status": status,
+        "stage": stage,
+        "completed": completed,
+        "total": total,
+        "percent": round(100.0 * completed / total, 1) if total else 100.0,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def run_omniquery_baseline(
@@ -38,9 +59,6 @@ def run_omniquery_baseline(
 
     vlm_dir = vlm_cache_dir(run_id, data_root)
     infos = {photo["id"]: load_vlm(vlm_dir, photo["id"]) for photo in photos}
-    incomplete = [photo_id for photo_id, info in infos.items() if missing_groups(info)]
-    if incomplete:
-        raise RuntimeError(f"VLM cache incomplete for photo ids {incomplete}; run the vlm_semantics phase first")
 
     db_path = base / "baseline.db"
     db_path.unlink(missing_ok=True)
@@ -49,7 +67,11 @@ def run_omniquery_baseline(
     memories = []
     for photo in photos:
         photo_id = photo["id"]
-        info = {field: infos[photo_id][field] for field in INFO_FIELDS}
+        cached = infos[photo_id]
+        info = {
+            field: cached.get(field, [] if field in ("objects", "text_blocks") else "")
+            for field in INFO_FIELDS
+        }
         insert_photo_info(
             conn,
             {
@@ -70,7 +92,12 @@ def run_omniquery_baseline(
     config = TopicExtractorConfig()
     context_count = knowledge_count = 0
     if not info_only:
-        result = extract_topics(sort_memories(memories), invoke=invoke_text, config=config)
+        result = extract_topics(
+            sort_memories(memories), invoke=invoke_text, config=config,
+            on_progress=lambda stage, completed, total: _write_omniquery_progress(
+                base, stage, completed, total
+            ),
+        )
         insert_contexts(conn, result["composite_contexts"])
         insert_knowledge(conn, result["knowledge"], run_id=run_id)
         context_count = len(result["composite_contexts"])
@@ -89,6 +116,8 @@ def run_omniquery_baseline(
     )
     conn.commit()
     conn.close()
+    if not info_only:
+        _write_omniquery_progress(base, "done", 1, 1, status="done")
     return {
         "run_id": run_id,
         "photo_count": len(photos),

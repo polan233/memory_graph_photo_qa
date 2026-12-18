@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from mgx.api.app import create_app
+from mgx.baseline.store import connect_baseline_db, insert_baseline_meta
 from mgx.photo_io.manifest import load_manifest, run_dir
+from mgx.pipeline.timings import append_timing
 
 
 @pytest.fixture
@@ -121,3 +123,50 @@ def test_create_run_from_paths(app_client):
     resp = client.post("/api/runs", json={"paths": [path]})
     assert resp.status_code == 201
     assert resp.get_json()["photo_count"] == 1
+
+
+def test_preparation_status_tracks_baseline_and_ask(app_client):
+    client, data_root = app_client
+    photo_dir = _make_photos(data_root, n=1)
+    run_id = client.post("/api/runs", json={"photo_dir": str(photo_dir)}).get_json()["run_id"]
+    db_path = run_dir(run_id, data_root=data_root) / "baseline.db"
+    conn = connect_baseline_db(db_path)
+    conn.execute("INSERT INTO photo_info (photo_id, memory_id) VALUES (1, '1')")
+    conn.commit()
+    append_timing(
+        run_id, phase="omniquery_baseline", started_at="2000-01-01T00:00:00+00:00",
+        ended_at="2000-01-01T00:01:00+00:00", duration_s=60.0,
+        result="error", error="previous failure", photo_count=None, data_root=data_root,
+    )
+    progress_path = run_dir(run_id, data_root=data_root) / "reports" / "omniquery_progress.json"
+    progress_path.parent.mkdir(parents=True, exist_ok=True)
+    progress_path.write_text(json.dumps({
+        "status": "running", "stage": "composite", "completed": 3, "total": 10, "percent": 30.0,
+    }), encoding="utf-8")
+
+    running = client.get(f"/api/runs/{run_id}/preparation")
+    assert running.status_code == 200
+    assert running.get_json()["baseline"]["progress"]["completed"] == 3
+    running_baseline = running.get_json()["baseline"]
+    assert {key: running_baseline[key] for key in ("status", "photo_info", "composite_contexts", "knowledge")} == {
+        "status": "running", "photo_info": 1, "composite_contexts": 0, "knowledge": 0,
+    }
+    assert running.get_json()["ask"]["status"] == "pending"
+
+    insert_baseline_meta(
+        conn, window_size=7, step=2, enable_merge=False,
+        merge_size=4, merge_step=2, text_model="test", photo_count=1,
+    )
+    conn.commit()
+    conn.close()
+    for phase in ("omniquery_baseline", "ask_index"):
+        append_timing(
+            run_id, phase=phase, started_at="2026-12-17T00:00:00+00:00",
+            ended_at="2026-12-17T00:01:00+00:00", duration_s=60.0,
+            result="ok", error=None, photo_count=1, data_root=data_root,
+        )
+
+    ready = client.get(f"/api/runs/{run_id}/preparation").get_json()
+    assert ready["status"] == "ready"
+    assert ready["baseline"]["status"] == "done"
+    assert ready["ask"]["status"] == "done"

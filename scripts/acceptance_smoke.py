@@ -274,15 +274,6 @@ def check_mining(run_id: str, data_root: Path, mining_result: dict | None) -> Ch
 
 
 def check_omniquery(run_id: str, data_root: Path) -> CheckResult:
-    vdir = vlm_cache_dir(run_id, data_root)
-    conn = sqlite3.connect(str(run_dir(run_id, data_root=data_root) / "run.db"))
-    photo_ids = [r[0] for r in conn.execute("SELECT id FROM photos ORDER BY id").fetchall()]
-    conn.close()
-    incomplete = [pid for pid in photo_ids if missing_groups(load_vlm(vdir, pid))]
-    if incomplete:
-        return CheckResult(
-            "omniquery", "BLOCKED", f"VLM cache incomplete for photo ids {incomplete}", {"incomplete": incomplete}
-        )
     engine = QwenEngine(model_name=topic_text_model())
     result = run_omniquery_baseline(
         run_id, data_root=data_root, invoke_text=lambda prompt: invoke_engine_json(engine, prompt)

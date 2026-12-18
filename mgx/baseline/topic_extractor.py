@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -205,15 +206,35 @@ def _llm_merge(invoke, prompt_fn, result_key: str):
     return merge
 
 
-def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtractorConfig] = None) -> dict:
+def extract_topics(
+    memories: list[dict], *, invoke, config: Optional[TopicExtractorConfig] = None,
+    on_progress: Optional[Callable[[str, int, int], None]] = None,
+) -> dict:
     config = config or TopicExtractorConfig()
     config.enable_merge = False
     if not memories:
         return {"composite_contexts": [], "knowledge": []}
 
+    def invoke_stage(prompts: list[str], stage: str) -> list:
+        completed = 0
+        lock = threading.Lock()
+        if on_progress:
+            on_progress(stage, 0, len(prompts))
+
+        def tracked(prompt):
+            nonlocal completed
+            result = invoke(prompt)
+            if on_progress:
+                with lock:
+                    completed += 1
+                    on_progress(stage, completed, len(prompts))
+            return result
+
+        return thread_map(tracked, prompts)
+
     windows = [window for _, window in iter_windows(memories, config.window_size, config.step)]
 
-    context_replies = thread_map(invoke, [get_composite_context_prompt(window) for window in windows])
+    context_replies = invoke_stage([get_composite_context_prompt(window) for window in windows], "composite")
     context_windows: Dict[int, List[Dict[str, Any]]] = {}
     for idx, (window, reply) in enumerate(zip(windows, context_replies), start=1):
         result = reply.get("json") or {}
@@ -239,7 +260,7 @@ def extract_topics(memories: list[dict], *, invoke, config: Optional[TopicExtrac
                 window_contexts.append(_omit_internal(ctx))
         knowledge_prompts.append(get_semantic_knowledge_prompt(window, window_contexts))
     knowledge_windows: Dict[int, List[Dict[str, Any]]] = {}
-    for idx, reply in enumerate(thread_map(invoke, knowledge_prompts), start=1):
+    for idx, reply in enumerate(invoke_stage(knowledge_prompts, "knowledge"), start=1):
         result = reply.get("json") or {}
         knowledge_windows[idx] = _stamp_window(
             [item for item in result.get("knowledge") or [] if isinstance(item, dict)], idx

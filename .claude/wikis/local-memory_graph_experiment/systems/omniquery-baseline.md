@@ -10,7 +10,7 @@
 - `info_to_memory` / `sort_memories`（`mgx/baseline/memories.py`）：`memory_id = str(photo_id)`，时间用 EXIF，地址用高德字段，`people` 与 `note` 为空。记忆含 `environment`、`objects` 列表、`all_text`、`text_blocks`，没有 `emotion`。无 EXIF 时间的排序键是 `2**62`
 - `iter_windows`（`mgx/baseline/windows.py`）：`for start in range(0, n, step)`。`n=7, window_size=7, step=2` 得到起点 `0,2,4,6`，长度 `7,5,3,1`
 - `extract_topics`（`mgx/baseline/topic_extractor.py`）：先对记忆切窗做 composite context，再对记忆切窗做 semantic knowledge。知识 prompt 只带与该窗 `memory_ids` 相交的 contexts。不跨窗合并。合并提示词里的 JSON 键仍是 `merged_contexts` / `merged_knowledge`，当前调用不到。空的 fuzzy 字段从记忆回填，composite 按事件名与日期地点去重
-- `run_omniquery_baseline`（`mgx/baseline/runner.py:23`）：写三张表。`--limit` 只处理 id 最小的前 N 张。先检查这些照片的 VLM 缓存，只要有一张缺字段就抛 `RuntimeError` 并列出照片 id，这时不动 `baseline.db`，不做部分运行。`photo_info` 列是共享四字段、`objects` 与 `text_blocks`（JSON 数组）、`environment`、`all_text`，加 EXIF、高德、`people`、`note`，没有 `emotion`
+- `run_omniquery_baseline`（`mgx/baseline/runner.py:23`）：写三张表。`--limit` 只处理 id 最小的前 N 张。重复提取后仍缺字段时，可能由模型内容过滤导致；缺失文本字段按 `""`、缺失列表字段按 `[]` 写入并继续，已成功字段保留，不因缺字段阻断运行。`photo_info` 列是共享四字段、`objects` 与 `text_blocks`（JSON 数组）、`environment`、`all_text`，加 EXIF、高德、`people`、`note`，没有 `emotion`
 
 默认窗口：`TOPIC_WINDOW_SIZE=7`，`TOPIC_WINDOW_STEP=2`。`ENABLE_MERGE` 默认 `false`。`MERGE_SIZE=4`、`MERGE_STEP=2`、`MERGE_MAX_ITERATIONS=100` 仍能从环境变量读进配置，但 `extract_topics` 在切窗前把 `config.enable_merge` 设为 `False`，调用方传入 `true` 也不会打开。这是研究决定（D1）：composite 和 knowledge 都停在窗口级，`stage` 为 `window`，不发起合并调用。合并函数还在 `topic_extractor.py` 里，这条路径走不到。文本模型 `TOPIC_TEXT_MODEL` 默认 `qwen3.8-max`（`qwen3-max` 在本账号返回 404）。
 
@@ -18,7 +18,7 @@
 
 ```
 已有 run.db + 图谱的 cache/vlm/
-  → 缓存不全直接报错
+  → 缺失字段写空值，已成功字段保留
   → photo_info
   → 按 EXIF 排序
   → composite 滑窗（不合并）

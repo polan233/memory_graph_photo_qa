@@ -96,7 +96,7 @@ OmniQuery baseline 不调用视觉模型。先跑完流水线的 `vlm_semantics`
 python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1
 ```
 
-只要有照片的 `cache/vlm/` 缺字段，baseline 直接报错并列出照片 id。
+照片经重复信息提取仍有 `cache/vlm/` 字段缺失时，可能由模型内容过滤导致；baseline 将缺失文本字段按 `""`、缺失列表字段按 `[]` 写入并继续，已成功字段保留，不再因缺字段阻断运行。
 
 大 run 第一次提问前先跑 `python scripts/build_ask_index.py --run-id <run_id>`（1068 张约 27 分钟）。之后在 Web 的 Ask 页签提问（回答按 Markdown 渲染，`[P..]`/`[K..]` 为引用芯片，见 `web/markdown.js`），或调用 `POST /api/runs/<run_id>/ask`。参与者实验从 `/study/admin` 开始。
 

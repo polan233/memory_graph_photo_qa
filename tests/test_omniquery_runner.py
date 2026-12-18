@@ -90,6 +90,9 @@ def test_runner_writes_report_without_graph(tmp_path: Path):
     assert knowledge[0][4] == run_id
     assert any("户外" in p for p in prompts) and not any("emotion" in p for p in prompts)
     assert not (tmp_path / "runs" / run_id / "graph.db").exists()
+    progress = json.loads((tmp_path / "runs" / run_id / "reports" / "omniquery_progress.json").read_text())
+    assert progress["status"] == "done"
+    assert progress["percent"] == 100.0
 
 
 def test_runner_writes_effective_baseline_meta(tmp_path: Path, monkeypatch):
@@ -196,14 +199,22 @@ def test_runner_leaves_embedding_null_without_key_or_skip(tmp_path: Path):
     assert vecs == (None, None)
 
 
-def test_runner_refuses_incomplete_vlm_cache(tmp_path: Path):
+def test_runner_skips_fields_missing_after_repeated_extraction_failures(tmp_path: Path):
     run_id, _ = _make_run(tmp_path)
-    data = {k: v for k, v in FULL_INFO.items() if k != "environment"}
+    data = {"text_blocks": ["课件文字"], "all_text": "课件文字", "photo_id": 1}
     (tmp_path / "runs" / run_id / "cache" / "vlm" / "1.json").write_text(json.dumps(data), encoding="utf-8")
 
-    with pytest.raises(RuntimeError, match=r"\[1\]"):
-        run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True)
-    assert not (tmp_path / "runs" / run_id / "baseline.db").exists()
+    result = run_omniquery_baseline(run_id, data_root=tmp_path, info_only=True)
+
+    conn = sqlite3.connect(tmp_path / "runs" / run_id / "baseline.db")
+    row = conn.execute(
+        "SELECT caption, activity, fuzzy_time, fuzzy_location, objects, environment, text_blocks, all_text FROM photo_info"
+    ).fetchone()
+    conn.close()
+    assert result["photo_count"] == 1
+    assert row[:6] == ("", "", "", "", "[]", "")
+    assert json.loads(row[6]) == ["课件文字"]
+    assert row[7] == "课件文字"
 
 
 def test_is_multi_days_null_string_and_bool_mapping():

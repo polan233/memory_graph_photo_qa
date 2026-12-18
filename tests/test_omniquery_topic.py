@@ -8,6 +8,27 @@ def _memories(n=7):
     return [{"memory_id": str(i), "time": f"2022-01-{i:02d}T00:00:00", "caption": "x"} for i in range(1, n + 1)]
 
 
+def test_extract_topics_reports_each_completed_window(monkeypatch):
+    monkeypatch.setenv("MGX_CONCURRENCY", "1")
+    events = []
+
+    def invoke(prompt):
+        if "<composite_contexts>" in prompt:
+            return {"json": {"knowledge": []}}
+        return {"json": {"composite_contexts": []}}
+
+    extract_topics(
+        _memories(3), invoke=invoke,
+        config=TopicExtractorConfig(window_size=2, step=2),
+        on_progress=lambda stage, completed, total: events.append((stage, completed, total)),
+    )
+
+    assert events == [
+        ("composite", 0, 2), ("composite", 1, 2), ("composite", 2, 2),
+        ("knowledge", 0, 2), ("knowledge", 1, 2), ("knowledge", 2, 2),
+    ]
+
+
 def test_non_object_window_items_are_skipped():
     def invoke(prompt):
         if "<composite_contexts>" in prompt:

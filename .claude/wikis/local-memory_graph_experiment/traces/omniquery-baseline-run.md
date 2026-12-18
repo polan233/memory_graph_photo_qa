@@ -7,7 +7,7 @@
 ## Steps
 
 1. 确认 `data/runs/<run_id>/run.db` 里已有 `jpeg_path`、`exif_time`、`address_full`。
-2. 先跑完流水线的 `vlm_semantics`，让 `cache/vlm/<photo_id>.json` 四次调用的字段都齐。只要有一张照片缺字段，baseline 直接报错并列出照片 id。
+2. 先跑完流水线的 `vlm_semantics`。重复提取后仍缺字段时，可能由模型内容过滤导致；baseline 将缺失文本字段按 `""`、缺失列表字段按 `[]` 写入并继续，已成功字段保留，不再因缺字段阻断运行。
 3. `python scripts/run_omniquery_baseline.py --run-id <run_id> --info-only --limit 1`  
    把一张照片的 VLM 缓存和 `run.db` 的时间地址写入 `photo_info`。
 4. 去掉 `--info-only` 后才会跑滑窗，文本模型 `TOPIC_TEXT_MODEL`（默认 `qwen3.8-max`；`qwen3-max` 在本账号返回 404），写入 `composite_contexts` 和 `akb_knowledge`（`knowledge_type='omniquery'`）。

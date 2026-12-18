@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>准备进度 · yrdtest</title>
+  <style>
+    :root {
+      --paper: #f3f0e8;
+      --surface: #fffdf8;
+      --ink: #19231f;
+      --muted: #68716b;
+      --line: #d8d8cc;
+      --green: #25634f;
+      --green-soft: #e2eee7;
+      --amber: #a65e18;
+      --amber-soft: #f7ead8;
+      --red: #a13d35;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 100% 0%, rgba(37, 99, 79, .12), transparent 32rem),
+        linear-gradient(145deg, #ebe6da, var(--paper) 55%);
+      font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .18;
+      background-image: repeating-linear-gradient(0deg, transparent 0 3px, rgba(25, 35, 31, .035) 3px 4px);
+    }
+    main { position: relative; max-width: 720px; margin: 0 auto; padding: 34px 24px 30px; }
+    header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .eyebrow { margin: 0 0 8px; color: var(--green); font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 0; font-family: "Songti SC", "STSong", serif; font-size: clamp(28px, 6vw, 42px); font-weight: 600; letter-spacing: -.04em; }
+    .subtitle { margin: 9px 0 0; color: var(--muted); font-size: 13px; }
+    .live {
+      display: inline-flex; align-items: center; gap: 7px; flex: none;
+      border: 1px solid var(--line); border-radius: 999px; padding: 7px 11px;
+      background: rgba(255, 253, 248, .7); color: var(--muted); font-size: 12px;
+    }
+    .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #92988f; }
+    .live.running::before { background: var(--amber); animation: breathe 1.8s ease-in-out infinite; }
+    .live.ready { color: var(--green); border-color: #b6cfc0; background: var(--green-soft); }
+    .live.ready::before { background: var(--green); }
+    .live.error { color: var(--red); }
+    .live.error::before { background: var(--red); }
+    @keyframes breathe { 50% { opacity: .3; transform: scale(.75); } }
+    .run-id { margin: 22px 0 28px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .run-id span { color: var(--ink); font-family: ui-monospace, "SFMono-Regular", monospace; }
+    .board { position: relative; }
+    .board::before { content: ""; position: absolute; top: 23px; bottom: 24px; left: 18px; width: 1px; background: var(--line); }
+    .stage {
+      position: relative; display: grid; grid-template-columns: 38px 1fr; gap: 14px;
+      margin-bottom: 14px; animation: arrive .45s both;
+    }
+    .stage:nth-child(2) { animation-delay: .06s; }
+    .stage:nth-child(3) { animation-delay: .12s; }
+    .stage:nth-child(4) { animation-delay: .18s; }
+    @keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+    .marker {
+      z-index: 1; display: grid; place-items: center; width: 37px; height: 37px;
+      border: 1px solid var(--line); border-radius: 50%; background: var(--paper);
+      color: var(--muted); font-size: 12px; font-weight: 700;
+    }
+    .stage.done .marker { color: white; border-color: var(--green); background: var(--green); }
+    .stage.running .marker { color: var(--amber); border-color: #d6a775; background: var(--amber-soft); }
+    .stage.error .marker { color: white; border-color: var(--red); background: var(--red); }
+    .card { padding: 18px 19px 16px; border: 1px solid var(--line); border-radius: 3px; background: rgba(255, 253, 248, .88); box-shadow: 0 8px 24px rgba(36, 43, 38, .035); }
+    .stage.running .card { border-color: #d8b58d; background: linear-gradient(110deg, var(--surface), #fbf2e6); }
+    .stage-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    h2 { margin: 0; font-size: 15px; font-weight: 650; }
+    .state { color: var(--muted); font-size: 11px; letter-spacing: .08em; }
+    .done .state { color: var(--green); }
+    .running .state { color: var(--amber); }
+    .detail { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .window-progress { margin: 12px 0 0; color: var(--ink); font-size: 12px; font-weight: 600; }
+    .progress-track { height: 6px; margin-top: 9px; overflow: hidden; border-radius: 999px; background: #e5e1d7; }
+    .progress-track[hidden] { display: none; }
+    .progress-fill { height: 100%; width: 0; border-radius: inherit; background: var(--amber); transition: width .45s ease; }
+    .metrics { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 13px; }
+    .metric { min-width: 78px; }
+    .metric strong { display: block; font-family: "Songti SC", "STSong", serif; font-size: 23px; font-weight: 600; line-height: 1.1; }
+    .metric span { display: block; margin-top: 5px; color: var(--muted); font-size: 10px; }
+    #errorBox { display: none; margin-top: 18px; padding: 13px 15px; border-left: 3px solid var(--red); background: #faeae5; color: var(--red); font-size: 12px; white-space: pre-wrap; }
+    footer { display: flex; justify-content: space-between; gap: 16px; margin: 24px 0 0 52px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+    footer a { color: var(--green); text-decoration: none; }
+    @media (max-width: 520px) {
+      main { padding: 24px 14px; }
+      header { display: block; }
+      .live { margin-top: 16px; }
+      .stage { grid-template-columns: 32px 1fr; gap: 9px; }
+      .marker { width: 31px; height: 31px; }
+      .board::before { left: 15px; }
+      .card { padding: 15px 14px; }
+      footer { margin-left: 41px; flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="eyebrow">Memory Graph Experiment</p>
+        <h1>准备进度</h1>
+        <p class="subtitle">yrdtest · OmniQuery baseline → Ask</p>
+      </div>
+      <div id="liveBadge" class="live">连接中</div>
+    </header>
+
+    <div class="run-id">RUN / <span id="runId"></span></div>
+
+    <section class="board" aria-label="准备阶段">
+      <article class="stage" id="infoStage">
+        <div class="marker">01</div>
+        <div class="card">
+          <div class="stage-head"><h2>照片信息</h2><span class="state">等待</span></div>
+          <p class="detail">共享 VLM 缓存与 EXIF、地址写入 baseline.db</p>
+          <div class="metrics"><div class="metric"><strong id="photoCount">—</strong><span>PHOTO INFO</span></div></div>
+        </div>
+      </article>
+      <article class="stage" id="windowStage">
+        <div class="marker">02</div>
+        <div class="card">
+          <div class="stage-head"><h2>滑窗知识提取</h2><span class="state">等待</span></div>
+          <p class="detail">Composite contexts → semantic knowledge；整轮完成后提交</p>
+          <p class="window-progress" id="windowProgress">等待窗口进度</p>
+          <div class="progress-track" id="windowTrack" hidden><div class="progress-fill" id="windowFill"></div></div>
+          <div class="metrics">
+            <div class="metric"><strong id="contextCount">—</strong><span>CONTEXTS</span></div>
+            <div class="metric"><strong id="knowledgeCount">—</strong><span>KNOWLEDGE</span></div>
+          </div>
+        </div>
+      </article>
+      <article class="stage" id="embeddingStage">
+        <div class="marker">03</div>
+        <div class="card">
+          <div class="stage-head"><h2>Ask 向量索引</h2><span class="state">等待</span></div>
+          <p class="detail">图谱知识与 OmniQuery 照片字段、知识的检索向量</p>
+          <div class="metrics">
+            <div class="metric"><strong id="graphEmbeddingCount">—</strong><span>GRAPH</span></div>
+            <div class="metric"><strong id="fieldEmbeddingCount">—</strong><span>PHOTO FIELDS</span></div>
+            <div class="metric"><strong id="baselineEmbeddingCount">—</strong><span>BASELINE</span></div>
+          </div>
+        </div>
+      </article>
+      <article class="stage" id="matrixStage">
+        <div class="marker">04</div>
+        <div class="card">
+          <div class="stage-head"><h2>矩阵预热</h2><span class="state">等待</span></div>
+          <p class="detail">生成检索矩阵缓存，减少第一次提问的等待</p>
+          <div class="metrics"><div class="metric"><strong id="matrixCount">—</strong><span>MATRICES</span></div></div>
+        </div>
+      </article>
+    </section>
+    <div id="errorBox" role="alert"></div>
+    <footer>
+      <span>每 5 秒自动刷新 · <span id="updatedAt">等待数据</span></span>
+      <a href="/">返回实验台 →</a>
+    </footer>
+  </main>
+  <script>
+    const runId = location.pathname.split("/").filter(Boolean).pop();
+    const number = new Intl.NumberFormat("zh-CN");
+    const labels = { pending: "等待", running: "进行中", done: "完成", error: "失败" };
+    const overall = { waiting: "等待下一步", running: "正在准备", ready: "Ask 已就绪", error: "准备失败" };
+    document.getElementById("runId").textContent = runId;
+
+    function setStage(id, status) {
+      const stage = document.getElementById(id);
+      stage.className = `stage ${status}`;
+      stage.querySelector(".state").textContent = labels[status] || status;
+    }
+    function setNumber(id, value) {
+      document.getElementById(id).textContent = number.format(value || 0);
+    }
+    function updateWindowProgress(progress, baselineStatus) {
+      const label = document.getElementById("windowProgress");
+      const track = document.getElementById("windowTrack");
+      if (!progress) {
+        label.textContent = baselineStatus === "running" ? "当前运行未输出逐窗口计数" : "等待窗口进度";
+        track.hidden = true;
+        return;
+      }
+      const total = progress.total || 0;
+      let composite = 0;
+      let knowledge = 0;
+      let percent = 0;
+      if (progress.stage === "composite") {
+        composite = progress.completed;
+        percent = total ? 50 * composite / total : 0;
+      } else if (progress.stage === "knowledge") {
+        composite = total;
+        knowledge = progress.completed;
+        percent = total ? 50 + 50 * knowledge / total : 0;
+      } else if (progress.status === "done") {
+        composite = knowledge = total;
+        percent = 100;
+      }
+      label.textContent = `Composite ${composite} / ${total} · Knowledge ${knowledge} / ${total} · ${percent.toFixed(1)}%`;
+      document.getElementById("windowFill").style.width = `${percent}%`;
+      track.hidden = false;
+    }
+    async function refresh() {
+      try {
+        const response = await fetch(`/api/runs/${runId}/preparation`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        const { baseline, ask } = data;
+        setNumber("photoCount", baseline.photo_info);
+        setNumber("contextCount", baseline.composite_contexts);
+        setNumber("knowledgeCount", baseline.knowledge);
+        setNumber("graphEmbeddingCount", ask.graph_knowledge_embeddings);
+        setNumber("fieldEmbeddingCount", ask.baseline_field_embeddings);
+        setNumber("baselineEmbeddingCount", ask.baseline_knowledge_embeddings);
+        setNumber("matrixCount", ask.matrices);
+        updateWindowProgress(baseline.progress, baseline.status);
+        setStage("infoStage", baseline.photo_info ? "done" : baseline.status === "error" ? "error" : "pending");
+        setStage("windowStage", baseline.status);
+        setStage("embeddingStage", ask.status);
+        setStage("matrixStage", ask.status === "done" ? "done" : ask.matrices ? "running" : "pending");
+        const badge = document.getElementById("liveBadge");
+        badge.className = `live ${data.status}`;
+        badge.textContent = overall[data.status] || data.status;
+        document.getElementById("updatedAt").textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+        const errors = Object.values(data.errors || {});
+        const errorBox = document.getElementById("errorBox");
+        errorBox.style.display = errors.length ? "block" : "none";
+        errorBox.textContent = errors.join("\n");
+      } catch (error) {
+        const badge = document.getElementById("liveBadge");
+        badge.className = "live error";
+        badge.textContent = "连接失败";
+        document.getElementById("updatedAt").textContent = error.message;
+      }
+    }
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>

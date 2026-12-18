@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,7 @@ from mgx.photo_io.db import connect_run_db
 from mgx.photo_io.manifest import create_run, load_manifest, run_dir, runs_root
 from mgx.photo_io.scan import scan_photos
 from mgx.pipeline.runner import is_running, read_progress, start_pipeline
+from mgx.pipeline.timings import load_timings
 from mgx.retrieve.nl import retrieve_photos_by_nl
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
@@ -76,6 +79,95 @@ def _load_json_if_exists(path: Path) -> Any:
     if not path.is_file():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _table_count(conn: sqlite3.Connection, table: str) -> int:
+    found = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone()
+    return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] if found else 0
+
+
+def _current_error(record: dict | None, artifacts: list[Path]) -> bool:
+    if not record or record["result"] != "error":
+        return False
+    ended_at = datetime.fromisoformat(record["ended_at"]).timestamp()
+    modified = [path.stat().st_mtime for path in artifacts if path.is_file()]
+    return not modified or max(modified) <= ended_at
+
+
+def preparation_status(run_id: str, *, data_root: Path) -> dict[str, Any]:
+    base = run_dir(run_id, data_root=data_root)
+    records = load_timings(run_id, data_root=data_root)
+    latest = {
+        phase: next((r for r in reversed(records) if r["phase"] == phase), None)
+        for phase in ("omniquery_baseline", "ask_index")
+    }
+    baseline_path = base / "baseline.db"
+    baseline = {
+        "status": "pending", "photo_info": 0, "composite_contexts": 0, "knowledge": 0,
+        "progress": _load_json_if_exists(base / "reports" / "omniquery_progress.json"),
+    }
+    baseline_meta = 0
+    if baseline_path.is_file():
+        conn = sqlite3.connect(f"file:{baseline_path}?mode=ro", uri=True)
+        try:
+            baseline.update({
+                "photo_info": _table_count(conn, "photo_info"),
+                "composite_contexts": _table_count(conn, "composite_contexts"),
+                "knowledge": _table_count(conn, "akb_knowledge"),
+            })
+            baseline_meta = _table_count(conn, "baseline_meta")
+        finally:
+            conn.close()
+        baseline["status"] = "done" if baseline_meta else "running"
+    if _current_error(latest["omniquery_baseline"], [baseline_path]):
+        baseline["status"] = "error"
+
+    matrix_paths = list((base / "ask_matrices").glob("*.npz"))
+    ask = {
+        "status": "pending", "graph_knowledge_embeddings": 0,
+        "baseline_knowledge_embeddings": 0, "baseline_field_embeddings": 0,
+        "matrices": len(matrix_paths),
+    }
+    graph_path = base / "graph.db"
+    if graph_path.is_file():
+        conn = sqlite3.connect(f"file:{graph_path}?mode=ro", uri=True)
+        try:
+            ask["graph_knowledge_embeddings"] = _table_count(conn, "knowledge_embeddings")
+        finally:
+            conn.close()
+    if baseline_path.is_file():
+        conn = sqlite3.connect(f"file:{baseline_path}?mode=ro", uri=True)
+        try:
+            ask["baseline_knowledge_embeddings"] = _table_count(conn, "knowledge_embeddings")
+            ask["baseline_field_embeddings"] = _table_count(conn, "photo_field_embeddings")
+        finally:
+            conn.close()
+    if _current_error(latest["ask_index"], [graph_path, baseline_path, *matrix_paths]):
+        ask["status"] = "error"
+    elif latest["ask_index"] and latest["ask_index"]["result"] == "ok":
+        ask["status"] = "done"
+    elif any((ask["graph_knowledge_embeddings"], ask["baseline_knowledge_embeddings"], ask["baseline_field_embeddings"], ask["matrices"])):
+        ask["status"] = "running"
+
+    if "error" in (baseline["status"], ask["status"]):
+        status = "error"
+    elif ask["status"] == "done":
+        status = "ready"
+    elif "running" in (baseline["status"], ask["status"]):
+        status = "running"
+    else:
+        status = "waiting"
+    errors = {}
+    if baseline["status"] == "error":
+        errors["omniquery_baseline"] = latest["omniquery_baseline"]["error"]
+    if ask["status"] == "error":
+        errors["ask_index"] = latest["ask_index"]["error"]
+    return {
+        "run_id": run_id, "status": status, "baseline": baseline, "ask": ask,
+        "errors": errors, "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def intermediate_for_photo(run_id: str, photo_id: int, data_root: Path) -> dict[str, Any]:
@@ -202,6 +294,10 @@ def create_app(*, data_root: Path | None = None) -> Flask:
     def index():
         return send_from_directory(WEB_DIR, "index.html")
 
+    @app.get("/preparation/<run_id>")
+    def preparation(run_id: str):
+        return send_from_directory(WEB_DIR, "preparation.html")
+
     @app.get("/web/<path:filename>")
     def web_static(filename: str):
         return send_from_directory(WEB_DIR, filename)
@@ -279,6 +375,10 @@ def create_app(*, data_root: Path | None = None) -> Flask:
     @app.get("/api/runs/<run_id>/progress")
     def api_progress(run_id: str):
         return jsonify(read_progress(run_id, data_root=_data_root()))
+
+    @app.get("/api/runs/<run_id>/preparation")
+    def api_preparation(run_id: str):
+        return jsonify(preparation_status(run_id, data_root=_data_root()))
 
     @app.get("/api/runs/<run_id>/photos/<int:photo_id>/intermediate")
     def api_intermediate(run_id: str, photo_id: int):

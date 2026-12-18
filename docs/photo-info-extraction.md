@@ -11,7 +11,7 @@
 
 Memory graph 的信息提取包含入库（EXIF、高德、JPEG、照片向量）、人脸，以及下面四次 VLM 调用。
 
-Baseline 的信息提取不再调用模型。时间与地址从 `run.db` 拷贝，画面语义从图谱的 `cache/vlm/<photo_id>.json` 读取。因此跑 baseline 前，这次 run 必须先跑完图谱的 VLM 阶段。只要有照片的缓存缺字段，baseline 就直接报错并列出照片 id，不做部分运行。`people`、`note` 仍为空。
+Baseline 的信息提取不再调用模型。时间与地址从 `run.db` 拷贝，画面语义从图谱的 `cache/vlm/<photo_id>.json` 读取。因此跑 baseline 前，这次 run 必须先跑完图谱的 VLM 阶段。重复提取后仍缺字段时，可能由模型内容过滤导致；baseline 将缺失文本字段按 `""`、缺失列表字段按 `[]` 写入并继续，已成功字段保留，不再因缺字段阻断运行。`people`、`note` 仍为空。
 
 ## 四次 VLM
 
