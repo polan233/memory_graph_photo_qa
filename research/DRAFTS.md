@@ -1,5 +1,7 @@
 # 项目内待确认草稿
 
+> 当前约束提示（2026-12-23）：本文件保留早期讨论，不再作为执行方案。当前以 Google Doc《毕业论文第一部分实验计划》、招募海报、`research/EXPERIMENT_PLAN.md`、`research/FRAMING.md` 和 `research/PARTICIPANT_DATA_ARCHIVE.md` 为准。当前实验不做参与者知识打分、研究访谈或录音；RQ3 使用纯日志，RQ4 使用会话外开放编码。早期文档中的知识打分、访谈、85 分钟流程和固定扩展上限均已废止。
+
 未确认的项目规则、PURPOSE 改写、FRAMING 改写。同意后再写入正式文件。
 
 2026-12-03：研究方案已落盘到 `research/PURPOSE.md`、`research/FRAMING.md`、`research/EXPERIMENT_PLAN.md`。下面的「研究目的」「实验方案（framing）」「出题方式与机制指标」「四条研究问题与指标」「实验方案」各节都已被正式文件取代，只作过程记录。「RQ3 细化」仍是联想指标完整定义的出处。仍待确认的只有「科研档案指针」规则。

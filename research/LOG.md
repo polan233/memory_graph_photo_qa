@@ -339,3 +339,32 @@
 - **做法**：第一部分压缩为验证设计、指标和分析方法；第二部分新增 RQ2 题型编码本、RQ4 内容主题与抽象层级码本，并保留结果和全库回查。会话末段已改为 Debrief / QA。
 - **验证**：Drive 回读确认结构，PDF 缩为 9 页；码本仅出现在 pilot 部分，关键数据和排版正常。
 - **确定程度**：verified。
+
+
+## 2026-12-23 — polan 加入 pilot 与四人数据归档
+
+- **问题**：将 polan 纳入 pilot 名单，并把此前三位 pilot 与 polan 的交互日志、回放和分析所需数据按参与者集中保存。
+- **做法**：以 `polan-20261223-112158` 为 polan 主 session（14 题，13 道有效、1 道跳过），另存 `pilot01-20261203-165744` 练习（5 题）；误选 mydtest 的 `polan-20261223-111501` 仅放入排除目录。为 polan、myd、wxx、yrd 分别复制原始 JSONL、生成参与者版和研究者版离线回放，整理评分、题型编码、RQ3 数据、知识开放编码和既有分析，并复制对应 run 的 manifest、run.db、graph.db、baseline.db、Ask 日志、矩阵、报告和缓存。myd 额外保留开放编码指定的 `graph.db.bak-v2-112`。此前三人的合并结果保存在 `_combined_previous/`，未将 polan 重算进去。
+- **证据**：归档 `data/study_exports/pilot_participants/`，名单 `research/PARTICIPANTS.md`，说明与各目录 manifest。四种回放（含 polan 练习）题数均通过 JSON 解析验证，照片均内嵌；polan/myd/wxx/yrd 主评分为 14/13/16/16 行；三人的知识样本与编码各 120 行；四个 run 的 run.db、graph.db、baseline.db `quick_check` 均为 ok，rsync 比较无内容差异，myd 指定备份逐字节一致。
+- **结论**：四位 pilot 的分析数据已按人集中归档，polan 的正式 session、练习和误选 session 已明确区分。当前实验已取消参与者知识打分，因此归档不要求知识打分 session、`knowledge_ratings.csv` 或知识回放；`knowledge_coding/` 保存的是研究者的知识开放编码，不是参与者评分。
+- **确定程度**：文件存在性、回放结构、评分行数、数据库检查与复制一致性 verified。
+
+
+## 2026-12-23 — 同步实验方案并设计参与者导出最小集
+
+- **问题**：使本地研究约束与招募海报、Google Doc 一致，并定义能支持 RQ1–RQ4 与对话回放的参与者数据导出最小集，排除会后开放编码产物。
+- **做法**：对照 `poster/recruitment_poster.html` 与线上文档，修订 `PURPOSE.md`、`FRAMING.md`、`EXPERIMENT_PLAN.md`、`STATUS.md`、`SCREENING_QUESTIONNAIRE.md`，并在 `DRAFTS.md`、`IMPLEMENTATION_GAPS.md` 标注历史方案已废止。线上参与者照片范围也同步为约 1000–2000 张。新建 `research/PARTICIPANT_DATA_ARCHIVE.md`。
+- **同步内容**：RQ2 为证据范围 × 推理要求两轴；RQ3 仅保留纯联想采用率、联想独有引用题比例、引用时段覆盖差、有无独有引用时的准确性/完整性差；RQ4 为知识抽象层级分布和主题覆盖；取消参与者知识打分、研究访谈和录音；会话约 60 分钟，末尾 Debrief / QA；招募为约 1000–2000 张、至少三个月。删除固定前 5 种子/最多 4 张扩展和 150 字旧设定。
+- **导出设计**：最小集包含原始 session JSONL、ratings、photo_metadata（EXIF/自动时段/滑窗）、未编码 knowledge JSONL、run manifest、分析环境、参与者/研究者离线 HTML、README 与哈希 manifest。明确排除题型/知识编码本、编码标签、抽象层级、分析报告、知识评分、完整数据库、矩阵和原图。
+- **证据**：实际 `answer_shown` 含两栏回答、扩展/候选池标记和实际引用；`auto_segments` 可导出；`akb_knowledge` 含原始标题、正文和 `knowledge_json`。线上回读确认两处照片范围均为约 1000–2000 张。
+- **结论**：当前最小集可以覆盖所有 RQ 的输入和两种回放，但现有 `scripts/analyze_rq3.py` 直接读数据库，需按规范增加 `photo_metadata.csv` 读取适配，不能声称无数据库时原脚本可原样运行。
+- **确定程度**：方案与数据字段 verified；最小集读取适配尚未实现，标为设计待办。
+
+
+## 2026-12-23 — 定时核对线上实验计划
+
+- **问题**：检查 Google Doc 与本地已确认方案是否一致，若有不一致则最小修改。
+- **做法**：读取线上最新 revision，逐项对照 RQ1–RQ4、参与者会话、pilot 图表、单人编码与 L1–L4 quote、Heading 3 和照片范围，并导出文本与 PDF。
+- **证据**：线上 RQ2 两轴、RQ3 四项日志指标、RQ4 抽象层级与主题覆盖均符合；无参与者知识打分或访谈；会话约 60 分钟且末尾 Debrief / QA；四个小节均为 HEADING_3；照片范围为约 1000–2000 张、至少三个月；PDF 共 8 页。
+- **结论**：线上与已确认方案一致，本次没有写入或覆盖任何内容。
+- **确定程度**：verified（线上 JSON、回读文本和 PDF）。
