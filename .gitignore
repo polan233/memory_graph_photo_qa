@@ -6,6 +6,7 @@ data/study_sessions/
 data/knowledge_sessions/
 data/study_exports/
 data/cache/
+data/
 __pycache__/
 .pytest_cache/
 *.db
@@ -13,3 +14,8 @@ outputs/*
 !outputs/acceptance_*.md
 *.egg-info/
 .venv/
+
+docs/superpowers
+
+poster/
+research/

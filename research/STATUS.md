@@ -2,7 +2,7 @@
 
 ## 当前问题
 
-四条研究问题已按用户原话采纳。RQ3 的 segment_gain、nonlocal_cited、cues 已重新定义，等用户确认公式。对照表在 `research/DRAFTS.md`（2026-12-03 — 四条研究问题与指标）。方案仍未冻结。
+《毕业论文第一部分实验计划》已写入 Google Doc 并回读验证：https://docs.google.com/document/d/1YsyNZK40WJyN_CkYCtRAICqPT2QrM4c1GJN7BJ5dC_M/edit 。文档含正式实验方法与三次 pilot 数据；RQ2 两轴编码、RQ3 纯日志、RQ4 开放编码与抽象层级均已纳入。后续需按该版本冻结正式编码本、双人编码流程和系统参数，原 `FRAMING.md` 尚未改写。
 
 ## 已完成
 
@@ -33,6 +33,14 @@
 - 平台完成后做试点，按 `EXPERIMENT_PLAN.md` 第 11 节修订，再冻结。
 
 ## 最近更新
+
+- 2026-12-22：实验计划与 pilot 数据已沉淀到 Google Doc（`1YsyNZK40WJyN_CkYCtRAICqPT2QrM4c1GJN7BJ5dC_M`），Drive 回读纯文本 334 行、PDF 10 页，排版与关键数据验证通过。
+
+- 2026-12-22：RQ4 抽象层级探索：完整图谱混合样本的 L3/L4 知识比例为 65%/55%/72.5%，OmniQuery 为 10%/20%/12.5%；高层内容主题覆盖 12/14/13 对 7/10/11。RQ2 建议两轴编码。详见 `research/LOG.md` 同日条目。
+
+- 2026-12-22：完成三次 pilot 的四 RQ 探索分析。RQ3 纯日志显示 39/45 题发生联想、24/45 题有联想独有引用；有无独有引用的题目 ΔUPA/ΔUPC 方向在三人一致。RQ4 完成 360 条开放编码，码本与过程在 `research/knowledge_coding/`，详见 `research/LOG.md` 同日条目。
+
+- 2026-12-22：补齐 mydtest pilot：13 道有效题，图谱/滑窗 UPA 4.00/3.46、UPC 4.08/3.69，规则胜 7/4/2/0。三次 pilot 共 42 道有效题，配置与题型不同，不合并推断。RQ4 开放编码方案讨论中，详见 `research/LOG.md` 同日条目。
 
 - 2026-12-18：实验流程修订为自由提问 → 休息 → 知识打分（人物命名作为前置）→ 访谈，移除情境提示；RQ4 保留独立符合评分与知识回放。
 
