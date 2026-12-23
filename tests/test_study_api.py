@@ -1,4 +1,6 @@
+import io
 import json
+import zipfile
 
 import pytest
 
@@ -70,7 +72,12 @@ def test_full_participant_flow_is_blind(client):
     v = _blind(c.post(f"{base}/skip", json={"turn": 2, "reason": "typo", "note": ""}))
     assert v["skipped"] == 1
     _blind(c.get(f"{base}/view"))
-    _blind(c.post(f"{base}/finish"))
+    finished = _blind(c.post(f"{base}/finish"))
+    download_url = finished["export"]["download_url"]
+    downloaded = c.get(download_url)
+    assert downloaded.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(downloaded.data)) as zf:
+        assert "ratings.csv" in zf.namelist()
     assert c.post(f"{base}/questions", json={"question": "x"}).status_code == 409
 
     events = store.read_events(sid, data_root=root)
@@ -123,6 +130,7 @@ def test_admin_endpoints(client):
     page = c.get("/study/admin").get_data(as_text=True)
     assert 'id="sessionPhase"' in page and "practice" in page and "prompt" in page and "free" in page
     assert c.post(f"/api/study/sessions/{sid}/end").status_code == 200
+    assert not (root / "study_exports" / "participants" / "P04" / "participant_export.zip").exists()
     assert c.post(f"/api/study/sessions/{sid}/end").status_code == 409
     events = c.get(f"/api/study/sessions/{sid}/events").get_json()["events"]
     assert events[-1]["by"] == "admin"

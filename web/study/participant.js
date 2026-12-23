@@ -163,10 +163,15 @@
     screen.append(wrap);
   }
 
-  function renderEnded(message) {
+  function renderEnded(message, exportInfo) {
     const screen = $("screen");
     screen.innerHTML = "";
     screen.append(el("p", "thanks", message));
+    if (exportInfo && exportInfo.download_url) {
+      const link = el("a", "download-export", "下载参与者数据导出集（ZIP）");
+      link.href = exportInfo.download_url;
+      screen.append(link);
+    }
   }
 
   function buildAskHints() {
@@ -772,7 +777,7 @@
       stopTimers();
       closePhotoPopover();
       closeLightbox(false);
-      renderEnded(justEnded ? "实验结束，谢谢参与！" : "本次实验已结束，谢谢参与。");
+      renderEnded(justEnded ? "实验结束，谢谢参与！" : "本次实验已结束，谢谢参与。", next.export);
       return;
     }
     ensureMain();

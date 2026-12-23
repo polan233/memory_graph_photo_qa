@@ -15,6 +15,7 @@ from mgx.photo_io.manifest import load_manifest, run_dir, runs_root
 from mgx.study import knowledge_store, run_labels, store
 from mgx.study.assign import assign_slots
 from mgx.study.export import export_zip, rating_rows, ratings_csv
+from mgx.study.participant_export import build_participant_export
 from mgx.study.knowledge_export import rating_rows as knowledge_rating_rows
 from mgx.study.knowledge_export import ratings_csv as knowledge_ratings_csv
 from mgx.study.knowledge_replay import load_states as load_knowledge_states
@@ -82,6 +83,12 @@ def _end(sid: str, by: str):
         if _state(sid)["status"] == "ended":
             raise Conflict("实验已结束")
         store.append_event(sid, "session_ended", {"by": by}, data_root=_root())
+    if by == "participant":
+        participant_id = _state(sid)["participant_id"]
+        build_participant_export(participant_id, data_root=_root())
+        view = participant_view(_state(sid))
+        view["export"] = {"download_url": f"/api/study/participants/{participant_id}/export.zip"}
+        return jsonify(view)
     return _ok(sid)
 
 
@@ -366,6 +373,14 @@ def log_jsonl(sid: str):
 def ratings_download(sid: str):
     payload = ratings_csv(rating_rows(store.read_events(sid, data_root=_root())))
     return send_file(BytesIO(payload), mimetype="text/csv", as_attachment=True, download_name=f"{sid}-ratings.csv")
+
+
+@study_bp.get("/api/study/participants/<participant_id>/export.zip")
+def participant_export_download(participant_id: str):
+    path = _root() / "study_exports" / "participants" / participant_id / "participant_export.zip"
+    if not path.is_file():
+        raise FileNotFoundError(participant_id)
+    return send_file(path, mimetype="application/zip", as_attachment=True, download_name=f"{participant_id}-export.zip")
 
 
 @study_bp.get("/api/study/export.zip")
