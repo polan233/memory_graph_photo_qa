@@ -377,3 +377,12 @@
 - **验证**：新增导出与结束流程测试；全量 `MGX_SKIP_EMBEDDING=1 conda run -n remiassist pytest tests/ -q` 为 544 passed。真实 `yrd-pilot` 包 144.36 MB，含 1796 条照片元数据、3308 条未编码知识，manifest 哈希全部通过；多 run 的元数据与知识记录全部保留，参与者回放无方法来源和 run_id，研究者回放含扩展信息，ZIP 无数据库、编码本或分析报告。
 - **结论**：参与者结束后可自动获得支持 RQ1–RQ4 和回放的压缩包。`analyze_rq3.py` 直接读取最小集 `photo_metadata.csv` 的离线适配尚未实现，已在规范中明确列为后续工作。
 - **确定程度**：代码、测试和真实 ZIP 均 verified。
+
+
+## 2026-12-23 — 四类 pilot 参与者数据导出存档
+
+- **问题**：为 mydtest、wxxtest、yrdtest、polantest 全部生成最小数据导出包，并排除误选 session。
+- **做法**：调用 `build_participant_export` 批量生成，随后按四类名字归档。`build_participant_export` 新增 `exclude_session_ids`，polan 排除 `polan-20261223-111501`；额外生成的 pilot01 包已删除。
+- **证据**：mydtest 17.05 MB（2 session、2 run、6701 条知识）；wxxtest 10.97 MB（2 session、2632 条）；yrdtest 144.32 MB（1 session、3308 条）；polantest 56.75 MB（112158 与 120949 两个有效 session、3784 条）。四包 manifest 哈希全部通过，误选 111501 未出现。
+- **结论**：四类 pilot 数据均已保存到 `data/study_exports/participants/<name>/participant_export.zip`。排除功能的回归测试通过，全量测试 545 passed。
+- **确定程度**：verified（ZIP、manifest、session 列表和哈希）。

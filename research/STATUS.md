@@ -22,6 +22,8 @@
 
 ## 最近更新
 
+- 2026-12-23：四类 pilot 参与者最小导出包已生成并校验，位于 `data/study_exports/participants/{mydtest,wxxtest,yrdtest,polantest}/participant_export.zip`。polan 包含 112158 与 120949 两个有效 session，误选 111501 未打包；额外生成的 pilot01 包已删除。全量 545 passed。
+
 - 2026-12-23：polan 已加入 pilot 名单，完成 14 题自由提问（13 道有效、1 道跳过），另保留 5 题早期练习；误选 mydtest 的 `polan-20261223-111501` 单独排除。当前实验已取消参与者知识打分，知识开放编码不属于参与者评分。本次核查未找到此前记录的 `data/study_exports/pilot_participants/` 目录，参与者导出按 `research/PARTICIPANT_DATA_ARCHIVE.md` 重新生成并验收。
 
 - 2026-12-22：实验计划与 pilot 数据已沉淀到 Google Doc（`1YsyNZK40WJyN_CkYCtRAICqPT2QrM4c1GJN7BJ5dC_M`），Drive 回读纯文本 334 行、PDF 10 页，排版与关键数据验证通过。
