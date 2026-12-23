@@ -386,3 +386,10 @@
 - **证据**：mydtest 17.05 MB（2 session、2 run、6701 条知识）；wxxtest 10.97 MB（2 session、2632 条）；yrdtest 144.32 MB（1 session、3308 条）；polantest 56.75 MB（112158 与 120949 两个有效 session、3784 条）。四包 manifest 哈希全部通过，误选 111501 未出现。
 - **结论**：四类 pilot 数据均已保存到 `data/study_exports/participants/<name>/participant_export.zip`。排除功能的回归测试通过，全量测试 545 passed。
 - **确定程度**：verified（ZIP、manifest、session 列表和哈希）。
+
+
+## 2026-12-23 — pilot 名单记录导出链接
+
+- **做法**：在 `research/PARTICIPANTS.md` 的 pilot 表格中增加「数据链接」列，分别指向 mydtest、wxxtest、yrdtest、polantest 的 `participant_export.zip`。
+- **结论**：参与者名单现在可以直接定位四类最小数据导出包。
+- **确定程度**：verified。
