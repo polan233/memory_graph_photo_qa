@@ -365,6 +365,6 @@
 
 - **问题**：参与者点击 Ask 结束按钮后，自动生成符合最小集规范的数据压缩包并保存到 data 目录。
 - **做法**：新增 `mgx/study/participant_export.py`，从原始 session、run manifest 和只读数据库生成 sessions、ratings、photo_metadata、knowledge、run/analysis 环境、两种回放和 manifest；在 `mgx/api/study.py` 的 participant finish 流程调用，管理员 end 不触发。结束页和 `GET /api/study/participants/<participant_id>/export.zip` 提供下载。
-- **验证**：新增导出与结束流程测试；全量 `MGX_SKIP_EMBEDDING=1 conda run -n remiassist pytest tests/ -q` 为 543 passed。真实 `yrd-pilot` 包 144.36 MB，含 1796 条照片元数据、3308 条未编码知识，manifest 哈希全部通过，参与者回放无方法来源，研究者回放含扩展信息，ZIP 无数据库、编码本或分析报告。
+- **验证**：新增导出与结束流程测试；全量 `MGX_SKIP_EMBEDDING=1 conda run -n remiassist pytest tests/ -q` 为 544 passed。真实 `yrd-pilot` 包 144.36 MB，含 1796 条照片元数据、3308 条未编码知识，manifest 哈希全部通过；多 run 的元数据与知识记录全部保留，参与者回放无方法来源和 run_id，研究者回放含扩展信息，ZIP 无数据库、编码本或分析报告。
 - **结论**：参与者结束后可自动获得支持 RQ1–RQ4 和回放的压缩包。`analyze_rq3.py` 直接读取最小集 `photo_metadata.csv` 的离线适配尚未实现，已在规范中明确列为后续工作。
 - **确定程度**：代码、测试和真实 ZIP 均 verified。

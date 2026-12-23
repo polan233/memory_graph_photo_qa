@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 from pathlib import Path
 
@@ -226,6 +227,12 @@ def render_replay_html(
         data_root=data_root,
         large_keys=cited_photo_keys(data),
     )
+    if mode == "participant":
+        data = copy.deepcopy(data)
+        for group in data["groups"]:
+            for session in group["sessions"]:
+                session["run_id"] = ""
+        photos = {f":{key.rsplit(':', 1)[-1]}": value for key, value in photos.items()}
     title = f"问答回放 · {participant_id}"
     extra = ""
     if mode == "researcher":

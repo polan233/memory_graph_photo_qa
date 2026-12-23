@@ -17,7 +17,7 @@
 
 ## 下一步
 
-- 参与者结束 Ask 后自动生成最小导出 ZIP 已实现并验收：保存到 `data/study_exports/participants/<participant_id>/participant_export.zip`，结束页可下载；管理员结束不自动生成。全量 543 passed，真实 `yrd-pilot` 包通过哈希、盲法、知识文本和回放检查。
+- 参与者结束 Ask 后自动生成最小导出 ZIP 已实现并验收：保存到 `data/study_exports/participants/<participant_id>/participant_export.zip`，结束页可下载；管理员结束不自动生成。全量 544 passed，真实 `yrd-pilot` 包通过哈希、盲法、知识文本和回放检查。
 - 后续仅需补充 `analyze_rq3.py` 从 `photo_metadata.csv` 读取的离线适配；正式参与者开始前核对冻结版本与导出规范，之后不再修改分析计划。
 
 ## 最近更新

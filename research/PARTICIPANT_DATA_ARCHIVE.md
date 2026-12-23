@@ -106,13 +106,13 @@
 
 现有 `scripts/analyze_rq3.py` 直接读取 graph.db 和 baseline.db。要让同一分析流程在最小集上运行，读取端需支持以 `photo_metadata.csv` 替代数据库中的时段和滑窗信息；不能声称缺少这些文件时现有脚本可以原样运行。该适配不改变指标定义。
 
-## 8. 已实现入口（2026-12-23）
+## 7. 已实现入口（2026-12-23）
 
 - 参与者在 Ask 界面点击「结束实验」后，`POST /api/study/sessions/<sid>/finish` 先追加 `session_ended`，再调用 `mgx.study.participant_export.build_participant_export` 生成 ZIP。
 - 保存路径：`data/study_exports/participants/<participant_id>/participant_export.zip`。同一参与者多个 run 的派生文件均带 `run_id`，导出时只读打开数据库生成最小输入。
 - 下载路由：`GET /api/study/participants/<participant_id>/export.zip`，结束页显示下载链接。管理员通过 `/end` 结束时不自动生成。
-- 实现与单测：`mgx/study/participant_export.py`、`tests/test_participant_export.py`、`tests/test_study_api.py`。全量测试为 543 passed。
-- 真实 `yrd-pilot` 导出已验证：144.36 MB、1796 条照片元数据、3308 条未编码知识（graph_baseline 733、pattern 76、omniquery 2499），manifest 哈希全部通过，回放包含练习，参与者版盲法检查通过，ZIP 内无数据库或开放编码产物。
+- 实现与单测：`mgx/study/participant_export.py`、`tests/test_participant_export.py`、`tests/test_study_api.py`。全量测试为 544 passed。
+- 真实 `yrd-pilot` 导出已验证：144.36 MB、1796 条照片元数据、3308 条未编码知识（graph_baseline 733、pattern 76、omniquery 2499），manifest 哈希全部通过，回放包含练习，参与者版不含方法名或 run_id，ZIP 内无数据库或开放编码产物；多 run 的元数据与知识记录全部保留，manifest 含 participant、session_ids 和 exported_at。
 - `photo_metadata.csv` 已在导出时生成，因此最小集不携带数据库；离线分析读取适配仍是后续工作，未在本实现中完成。
 
 ## 7. 验收规则

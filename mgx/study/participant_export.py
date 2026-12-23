@@ -53,7 +53,7 @@ def _baseline_layout(path: Path) -> tuple[dict[int, int], dict[int, int], dict[i
     return windows, source_order, exif_times
 
 
-def _photo_metadata(run_id: str, data_root: Path) -> bytes:
+def _photo_metadata(run_id: str, data_root: Path) -> list[dict]:
     base = run_dir(run_id, data_root=data_root)
     segments = load_segments(base / "graph.db")
     windows, source_order, exif_times = _baseline_layout(base / "baseline.db")
@@ -67,11 +67,10 @@ def _photo_metadata(run_id: str, data_root: Path) -> bytes:
             "baseline_window": windows.get(photo_id, ""),
             "source_order": source_order[photo_id],
         })
-    columns = ["run_id", "photo_id", "exif_time", "auto_segment", "baseline_window", "source_order"]
-    return _csv_bytes(columns, rows)
+    return rows
 
 
-def _knowledge(run_id: str, data_root: Path) -> bytes:
+def _knowledge(run_id: str, data_root: Path) -> list[dict]:
     rows = []
     for source, dbname, accepted in (
         ("graph_baseline", "graph.db", {"baseline"}),
@@ -100,7 +99,7 @@ def _knowledge(run_id: str, data_root: Path) -> bytes:
                 })
         finally:
             conn.close()
-    return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8")
+    return rows
 
 
 def _environment(states: list[dict], run_ids: list[str]) -> bytes:
@@ -150,11 +149,20 @@ def build_participant_export(participant_id: str, *, data_root: Path) -> Path:
     for state in states:
         rows.extend(rating_rows(store.read_events(state["session_id"], data_root=data_root)))
     files["ratings.csv"] = ratings_csv(rows)
+    photo_rows = []
+    knowledge_rows = []
+    run_manifests = {}
     for run_id in run_ids:
-        files["photo_metadata.csv"] = _photo_metadata(run_id, data_root)
-        files["knowledge.jsonl"] = _knowledge(run_id, data_root)
+        photo_rows.extend(_photo_metadata(run_id, data_root))
+        knowledge_rows.extend(_knowledge(run_id, data_root))
         manifest_path = run_dir(run_id, data_root=data_root) / "run_manifest.json"
-        files["run_manifest.json"] = _json_bytes(_read_json(manifest_path))
+        run_manifests[run_id] = _read_json(manifest_path)
+    columns = ["run_id", "photo_id", "exif_time", "auto_segment", "baseline_window", "source_order"]
+    files["photo_metadata.csv"] = _csv_bytes(columns, photo_rows)
+    files["knowledge.jsonl"] = "".join(
+        json.dumps(row, ensure_ascii=False) + "\n" for row in knowledge_rows
+    ).encode("utf-8")
+    files["run_manifest.json"] = _json_bytes(run_manifests)
     files["analysis_environment.json"] = _environment(states, run_ids)
     for mode in ("participant", "researcher"):
         files[f"qa_replay_{mode}.html"] = qa_replay.render_replay_html(
@@ -167,6 +175,9 @@ def build_participant_export(participant_id: str, *, data_root: Path) -> Path:
     files["README.md"] = _readme(participant_id, run_ids, len(states))
     manifest = {
         "schema_version": 1,
+        "participant_id": participant_id,
+        "session_ids": sorted(state["session_id"] for state in states),
+        "exported_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         "run_ids": run_ids,
         "files": [
             {
