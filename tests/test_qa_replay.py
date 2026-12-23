@@ -302,9 +302,9 @@ def test_replay_omits_large_for_uncited_photos(tmp_path):
     conn.close()
     page = render_replay_html("P01", mode="participant", data_root=tmp_path)
     photos = json.loads(_script(page, "replay-photos"))
-    assert "large" in photos["run1:1"] and "large" in photos["run1:2"]
-    assert set(photos["run1:3"]) == {"thumb"}
-    raw = base64.b64decode(photos["run1:3"]["thumb"].split(",", 1)[1])
+    assert "large" in photos[":1"] and "large" in photos[":2"]
+    assert set(photos[":3"]) == {"thumb"}
+    raw = base64.b64decode(photos[":3"]["thumb"].split(",", 1)[1])
     with Image.open(io.BytesIO(raw)) as img:
         assert max(img.size) == 200
     script = _script(page, "replay-page")
