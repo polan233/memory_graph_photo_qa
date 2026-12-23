@@ -30,6 +30,7 @@
   let pollTimer = 0;
   let waitStarted = 0;
   let lightbox = null;
+  let photoPopover = null;
   const expanded = { A: false, B: false };
   const panels = { A: null, B: null };
   const dirty = new Set();
@@ -248,6 +249,7 @@
   }
 
   function showWait(question) {
+    closePhotoPopover();
     if ($("wait")) {
       const q = $("wait").querySelector(".question");
       if (q) q.textContent = question;
@@ -393,12 +395,98 @@
     postUi(expanded[slot] ? "expand_photos" : "collapse_photos", slot, null);
   }
 
-  function highlightPhoto(article, ref) {
-    for (const fig of article.querySelectorAll("figure")) {
-      fig.classList.toggle("highlight", fig.dataset.ref === ref);
+  function cancelPhotoPopoverClose() {
+    if (!photoPopover) return;
+    clearTimeout(photoPopover.closeTimer);
+    photoPopover.closeTimer = 0;
+  }
+
+  function closePhotoPopover() {
+    const current = photoPopover;
+    const box = $("photoPopover");
+    if (current) {
+      clearTimeout(current.closeTimer);
+      current.anchor.removeEventListener("mouseenter", current.onEnter);
+      current.anchor.removeEventListener("mouseleave", current.onLeave);
+      current.anchor.setAttribute("aria-expanded", "false");
+      if (box.contains(document.activeElement)) current.anchor.focus();
     }
-    const target = article.querySelector(`figure[data-ref="${CSS.escape(ref)}"]`);
-    if (target) target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    photoPopover = null;
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+
+  function schedulePhotoPopoverClose() {
+    cancelPhotoPopoverClose();
+    const current = photoPopover;
+    if (!current) return;
+    current.closeTimer = setTimeout(() => {
+      if (photoPopover === current) closePhotoPopover();
+    }, 140);
+  }
+
+  function positionPhotoPopover() {
+    const current = photoPopover;
+    if (!current) return;
+    if (!current.anchor.isConnected) {
+      closePhotoPopover();
+      return;
+    }
+    const box = $("photoPopover");
+    const anchor = current.anchor.getBoundingClientRect();
+    const card = box.getBoundingClientRect();
+    const margin = 12;
+    const gap = 8;
+    const left = Math.min(
+      Math.max(anchor.left, margin),
+      Math.max(margin, window.innerWidth - card.width - margin),
+    );
+    let top = anchor.bottom + gap;
+    if (top + card.height > window.innerHeight - margin) top = anchor.top - card.height - gap;
+    top = Math.min(
+      Math.max(top, margin),
+      Math.max(margin, window.innerHeight - card.height - margin),
+    );
+    box.style.left = `${Math.round(left)}px`;
+    box.style.top = `${Math.round(top)}px`;
+  }
+
+  function openPhotoPopover(anchor, slot, photo) {
+    closePhotoPopover();
+    const ref = `P${photo.photo_id}`;
+    const current = { anchor, slot, ref, closeTimer: 0, onEnter: null, onLeave: null };
+    photoPopover = current;
+    current.onEnter = cancelPhotoPopoverClose;
+    current.onLeave = schedulePhotoPopoverClose;
+    anchor.addEventListener("mouseenter", current.onEnter);
+    anchor.addEventListener("mouseleave", current.onLeave);
+    anchor.setAttribute("aria-expanded", "true");
+
+    const box = $("photoPopover");
+    box.innerHTML = "";
+    const close = el("button", "photo-popover-close", "×");
+    close.setAttribute("aria-label", "关闭照片预览");
+    close.addEventListener("click", closePhotoPopover);
+    const preview = el("button", "photo-popover-preview");
+    preview.setAttribute("aria-label", `查看 ${ref} 大图`);
+    const img = document.createElement("img");
+    img.addEventListener("load", () => {
+      if (photoPopover === current) positionPhotoPopover();
+    });
+    img.src = photo.thumb_url || (photo.url ? photo.url.replace("/photo/", "/thumb/") : photo.url);
+    img.alt = `照片 ${ref}`;
+    preview.append(img);
+    preview.addEventListener("click", () => {
+      closePhotoPopover();
+      openPhoto(slot, photo);
+    });
+    const caption = el("div", "photo-popover-caption");
+    caption.append(el("strong", "", ref));
+    if (photo.time) caption.append(el("span", "", photo.time));
+    if (photo.location) caption.append(el("span", "", photo.location));
+    box.append(close, preview, caption);
+    box.hidden = false;
+    positionPhotoPopover();
   }
 
   function onCite(event, slot) {
@@ -406,14 +494,13 @@
     if (!cite || !cite.dataset.ref || !cite.dataset.ref.startsWith("P")) return;
     const ref = cite.dataset.ref;
     const photo = panels[slot].photos.find((p) => `P${p.photo_id}` === ref);
-    const article = event.currentTarget;
-    if (photo && !photo.cited && !expanded[slot]) {
-      expanded[slot] = true;
-      renderPhotos(article, slot);
-      postUi("expand_photos", slot, null);
-    }
-    highlightPhoto(article, ref);
     postUi("click_citation", slot, ref);
+    if (photoPopover && photoPopover.anchor === cite) {
+      closePhotoPopover();
+      return;
+    }
+    if (photo) openPhotoPopover(cite, slot, photo);
+    else closePhotoPopover();
   }
 
   function renderPanel(slot, panel) {
@@ -429,6 +516,11 @@
         photoIds: panel.photos.map((p) => p.photo_id),
         knowledgeCount: panel.knowledge_count,
       }));
+      for (const cite of answer.querySelectorAll('.cite[data-ref^="P"]')) {
+        cite.tabIndex = 0;
+        cite.setAttribute("role", "button");
+        cite.setAttribute("aria-label", `查看照片 ${cite.dataset.ref}`);
+      }
     }
     article.append(answer, el("div", "grid"));
     const toggle = el("button", "ghost", "");
@@ -436,11 +528,18 @@
     toggle.addEventListener("click", () => togglePhotos(slot));
     article.append(toggle);
     article.addEventListener("click", (event) => onCite(event, slot));
+    article.addEventListener("keydown", (event) => {
+      if ((event.key === "Enter" || event.key === " ") && event.target.closest('.cite[data-ref^="P"]')) {
+        event.preventDefault();
+        onCite(event, slot);
+      }
+    });
     renderPhotos(article, slot);
     return article;
   }
 
   function openPhoto(slot, photo) {
+    closePhotoPopover();
     const ref = `P${photo.photo_id}`;
     if (lightbox && lightbox.slot === slot && lightbox.ref === ref) return;
     const prev = lightbox;
@@ -664,12 +763,14 @@
     if (!opts.keepError) clearError();
     if (next.status === "created") {
       stopTimers();
+      closePhotoPopover();
       closeLightbox(false);
       renderIntro();
       return;
     }
     if (next.status === "ended") {
       stopTimers();
+      closePhotoPopover();
       closeLightbox(false);
       renderEnded(justEnded ? "实验结束，谢谢参与！" : "本次实验已结束，谢谢参与。");
       return;
@@ -683,6 +784,7 @@
       shownTurn = null;
       expanded.A = false;
       expanded.B = false;
+      closePhotoPopover();
       closeLightbox(false);
       resetAskBox(Boolean(opts.keepQuestion));
       return;
@@ -695,6 +797,7 @@
       shownTurn = current.turn;
       expanded.A = false;
       expanded.B = false;
+      closePhotoPopover();
       closeLightbox(false);
     }
     if (current.status === "asking") {
@@ -707,8 +810,19 @@
   }
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && lightbox) closeLightbox(true);
+    if (event.key !== "Escape") return;
+    if (lightbox) closeLightbox(true);
+    else if (photoPopover) closePhotoPopover();
   });
+  document.addEventListener("click", (event) => {
+    if (!photoPopover) return;
+    if (event.target.closest("#photoPopover") || event.target === photoPopover.anchor) return;
+    closePhotoPopover();
+  });
+  document.addEventListener("scroll", positionPhotoPopover, true);
+  window.addEventListener("resize", positionPhotoPopover);
+  $("photoPopover").addEventListener("mouseenter", cancelPhotoPopoverClose);
+  $("photoPopover").addEventListener("mouseleave", schedulePhotoPopoverClose);
   $("lightbox").addEventListener("click", () => closeLightbox(true));
 
   function flushComment() {
