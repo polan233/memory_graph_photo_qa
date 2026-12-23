@@ -157,3 +157,18 @@ def test_export_preserves_all_runs(ask_run):
         assert manifest["run_ids"] == sorted([run_id, second_id])
         run_manifest = json.loads(zf.read("run_manifest.json"))
         assert set(run_manifest) == {run_id, second_id}
+
+
+def test_export_can_exclude_sessions(ask_run):
+    global ROOT
+    run_id, ROOT = ask_run
+    keep = _session(run_id, "P01", "free")
+    excluded = _session(run_id, "P01", "free", day=3)
+
+    path = build_participant_export("P01", data_root=ROOT, exclude_session_ids={excluded})
+
+    with zipfile.ZipFile(path) as zf:
+        sessions = {name for name in zf.namelist() if name.startswith("sessions/")}
+        assert sessions == {f"sessions/{keep}.jsonl"}
+        manifest = json.loads(zf.read("manifest.json"))
+        assert manifest["session_ids"] == [keep]

@@ -131,8 +131,18 @@ def _readme(participant_id: str, run_ids: list[str], session_count: int) -> byte
 """.encode("utf-8")
 
 
-def build_participant_export(participant_id: str, *, data_root: Path) -> Path:
-    states = qa_replay.load_states(participant_id, data_root=data_root)
+def build_participant_export(
+    participant_id: str,
+    *,
+    data_root: Path,
+    exclude_session_ids: set[str] | None = None,
+) -> Path:
+    excluded = exclude_session_ids or set()
+    states = [
+        state
+        for state in qa_replay.load_states(participant_id, data_root=data_root)
+        if state["session_id"] not in excluded
+    ]
     if not states:
         raise FileNotFoundError(f"没有参与者 {participant_id} 的 session")
     for state in states:
