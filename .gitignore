@@ -16,6 +16,8 @@ outputs/*
 .venv/
 
 docs/superpowers
+docs/participant_local/*.local.md
+docs/participant_local/*.local.env
 
 poster/
 research/
