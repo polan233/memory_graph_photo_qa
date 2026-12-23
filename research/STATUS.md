@@ -2,7 +2,7 @@
 
 ## 当前问题
 
-《毕业论文第一部分实验计划》已写入 Google Doc 并回读验证：https://docs.google.com/document/d/1YsyNZK40WJyN_CkYCtRAICqPT2QrM4c1GJN7BJ5dC_M/edit 。文档含正式实验方法与三次 pilot 数据；RQ2 两轴编码、RQ3 纯日志、RQ4 开放编码与抽象层级均已纳入。后续需按该版本冻结正式编码本、双人编码流程和系统参数，原 `FRAMING.md` 尚未改写。
+《毕业论文第一部分实验计划》已写入 Google Doc 并持续同步：https://docs.google.com/document/d/1YsyNZK40WJyN_CkYCtRAICqPT2QrM4c1GJN7BJ5dC_M/edit 。本地 `PURPOSE.md`、`FRAMING.md`、`EXPERIMENT_PLAN.md` 已按海报和 Google Doc 更新为 RQ2 两轴编码、RQ3 纯日志、RQ4 开放编码与抽象层级。参与者导出最小集见 `research/PARTICIPANT_DATA_ARCHIVE.md`，后续按当前方案冻结编码本、双人编码流程和系统参数。
 
 ## 已完成
 
@@ -12,27 +12,17 @@
 
 ## 进行中
 
-- 2026-12-03：RQ 与指标已确认并写入 `FRAMING.md`。实验方案（参与者、准备、会话、知识打分、编码、分析、开发项、试点、冻结）已起草到 `research/DRAFTS.md`「实验方案」，待确认。
-
-- 用户确定的四条研究问题已写入草稿表。RQ3 指标公式尚未经用户确认，故未写入 `FRAMING.md`。
-- 已口头确认、尚未写入 `FRAMING.md`：滑窗单位不改；图谱臂保留滑窗知识作补充；150 字留到试点。
-
-- 2026-12-03：方案定稿后的实现差距写入 `research/IMPLEMENTATION_GAPS.md`，供新 agent 开发。阻塞决定 D1–D4 待用户定。
-
-- 2026-12-03：研究方案落盘：`PURPOSE.md`、`FRAMING.md`、`EXPERIMENT_PLAN.md`。交接清单新增 G9 问答回放 HTML、G10 知识回放 HTML。
-
-- 2026-12-03：实验平台 G1–G12 全部实现并验收，全量测试 449 passed。剩余：是否安装 statsmodels；在真实 run 上重跑挖掘以验证去工程词（付费）；试点。
-
-- 2026-12-04：作者试点结束（只做了练习 session 5 题，加两轮真实数据测试）。试点中修了日期解析、回答提示词（约 500 字）、多编号引用、人物编号、照片排序、回放压缩与控制台下载。
+- 按 Google Doc 与招募海报冻结正式实验方案、双人编码流程、日志字段和系统参数。参与者招募要求统一为约 1000–2000 张照片、时间跨度至少三个月，会话约 60 分钟，末尾为 Debrief / QA。
+- 参与者数据导出按 `research/PARTICIPANT_DATA_ARCHIVE.md` 执行：支持 RQ1–RQ4 重算和离线回放，排除会后编码产物、完整数据库、矩阵和原图。
 
 ## 下一步
 
-- 找 1–2 名非作者参与者做完整试点：从照片准备（实测准备耗时）走到访谈，回答 `research/LOG.md` 2026-12-04 条目里列出的未回答问题。之后修订一次再冻结。
-
-- D1–D4 已定，工作区已提交干净。按 `research/IMPLEMENTATION_GAPS.md` 的顺序由新 agent 实现实验平台（G1–G12），每项先写 spec。
-- 平台完成后做试点，按 `EXPERIMENT_PLAN.md` 第 11 节修订，再冻结。
+- 参与者结束 Ask 后自动生成最小导出 ZIP 已实现并验收：保存到 `data/study_exports/participants/<participant_id>/participant_export.zip`，结束页可下载；管理员结束不自动生成。全量 543 passed，真实 `yrd-pilot` 包通过哈希、盲法、知识文本和回放检查。
+- 后续仅需补充 `analyze_rq3.py` 从 `photo_metadata.csv` 读取的离线适配；正式参与者开始前核对冻结版本与导出规范，之后不再修改分析计划。
 
 ## 最近更新
+
+- 2026-12-23：polan 已加入 pilot 名单，完成 14 题自由提问（13 道有效、1 道跳过），另保留 5 题早期练习；误选 mydtest 的 `polan-20261223-111501` 单独排除。当前实验已取消参与者知识打分，知识开放编码不属于参与者评分。本次核查未找到此前记录的 `data/study_exports/pilot_participants/` 目录，参与者导出按 `research/PARTICIPANT_DATA_ARCHIVE.md` 重新生成并验收。
 
 - 2026-12-22：实验计划与 pilot 数据已沉淀到 Google Doc（`1YsyNZK40WJyN_CkYCtRAICqPT2QrM4c1GJN7BJ5dC_M`），Drive 回读纯文本 334 行、PDF 10 页，排版与关键数据验证通过。
 
