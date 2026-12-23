@@ -34,12 +34,15 @@ photos discover
 photos index
 photos recommend
 photos confirm
+photos exclude --id <photo_id>
 photos prepare
+authorize-processing --yes
 run --resume
 session create
+export build
 export verify
 cleanup --dry-run
-cleanup
+cleanup --researcher-confirmed --yes
 ```
 
 The command owns deterministic work and state transitions. The agent explains each state, obtains required participant confirmations, and handles blocked input or errors.
@@ -110,7 +113,7 @@ Formal runs require `MGX_SKIP_EMBEDDING=0` and `NO_METADATA=0`. Use the frozen m
 
 ## Existing Claude CLI and computer configuration
 
-Even when Claude CLI is already installed, use the workflow's private pinned CLI. Reusing an existing CLI with its normal user configuration is not isolation, even if the workflow does not intentionally edit that configuration.
+Use a validated Claude executable with the workflow's private configuration. A private pinned CLI can be supplied through `MGX_CLAUDE_CLI`; an existing system executable may be used read-only after `doctor` validates it, but its normal user configuration must never be loaded. Reusing the existing CLI with its normal user configuration is not isolation, even if the workflow does not intentionally edit that configuration.
 
 Required pattern-agent isolation:
 
@@ -146,11 +149,11 @@ The participant sends the ZIP and SHA-256 manually. Keep local experiment data u
 
 Cleanup sequence:
 
-1. Run `cleanup --dry-run`.
-2. Show the participant exactly what will be removed.
-3. Obtain explicit confirmation.
-4. Stop only registered workflow processes.
-5. Delete only workflow-owned paths inside the workspace.
+1. Run `cleanup --dry-run` and inspect every owned path and recorded server PID.
+2. Stop the workflow server and confirm it has exited.
+3. Show the participant exactly what will be removed.
+4. Obtain explicit confirmation and the researcher's receipt/hash confirmation.
+5. Delete only workflow-owned paths inside the data workspace.
 6. Preserve original photos, pre-existing Claude CLI/configuration and unrelated environments.
 7. Recheck the pre-existing CLI path/version and report the result.
 

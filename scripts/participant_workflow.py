@@ -23,7 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--participant-id", required=True)
     parser.add_argument("--data-root", type=Path, default=DATA_ROOT)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor")
+    doctor_parser = sub.add_parser("doctor")
+    doctor_parser.add_argument("--skip-probes", action="store_true")
     sub.add_parser("authorize-processing").add_argument("--yes", action="store_true", required=True)
     sub.add_parser("run").add_argument("--resume", action="store_true")
     session = sub.add_parser("session")
@@ -31,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     session_sub.add_parser("create").add_argument("--port", type=int, default=5050)
     export = sub.add_parser("export")
     export_sub = export.add_subparsers(dest="export_command", required=True)
+    export_sub.add_parser("build")
     export_sub.add_parser("verify")
     cleanup = sub.add_parser("cleanup")
     cleanup.add_argument("--dry-run", action="store_true")
@@ -47,12 +49,14 @@ def main(argv: list[str] | None = None) -> int:
     confirm.add_argument("--start", required=True)
     confirm.add_argument("--end", required=True)
     confirm.add_argument("--supplement", action="store_true")
+    exclude = photos_sub.add_parser("exclude")
+    exclude.add_argument("--id", type=int, required=True)
     photos_sub.add_parser("prepare")
     args = parser.parse_args(argv)
     data_root = args.data_root.expanduser().resolve()
     try:
         if args.command == "doctor":
-            result = workflow.doctor(args.participant_id, data_root=data_root)
+            result = workflow.doctor(args.participant_id, data_root=data_root, probe=not args.skip_probes)
         elif args.command == "authorize-processing":
             result = workflow.authorize_processing(args.participant_id, data_root=data_root)
         elif args.command == "run":
@@ -60,7 +64,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "session":
             result = workflow.create_study_session(args.participant_id, data_root=data_root, port=args.port)
         elif args.command == "export":
-            result = workflow.verify_export(args.participant_id, data_root=data_root)
+            if args.export_command == "build":
+                from mgx.study.participant_export import build_participant_export
+                result = {"export": str(build_participant_export(args.participant_id, data_root=data_root))}
+            else:
+                result = workflow.verify_export(args.participant_id, data_root=data_root)
         elif args.command == "cleanup":
             result = workflow.cleanup(
                 args.participant_id, data_root=data_root,
@@ -90,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.participant_id, args.start, args.end,
                 data_root=data_root, supplement=args.supplement,
             )
+        elif args.photos_command == "exclude":
+            result = workflow.exclude_photo(args.participant_id, args.id, data_root=data_root)
         elif args.photos_command == "prepare":
             result = workflow.prepare_selection(args.participant_id, data_root=data_root)
         else:

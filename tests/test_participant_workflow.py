@@ -118,21 +118,36 @@ def test_dedup_shortage_blocks_later_stages(tmp_path, monkeypatch):
 
 
 def test_verify_export_checks_manifest_hashes(tmp_path):
+    from mgx.participant_local.workflow import _save_state
+
     data_root = tmp_path / "data"
+    _save_state("p1", data_root, {"participant_id": "p1", "current_state": "STUDY", "run_id": "run-1", "free_session_id": "p1-free"})
     export = data_root / "study_exports" / "participants" / "p1" / "participant_export.zip"
     export.parent.mkdir(parents=True)
-    payload = b'{"phase":"free"}\n'
+    events = [
+        {"type": "session_created", "phase": "free", "participant_id": "p1", "run_id": "run-1"},
+        {"type": "session_ended", "by": "participant"},
+    ]
+    files = {name: b"test" for name in (
+        "README.md", "ratings.csv", "photo_metadata.csv", "knowledge.jsonl",
+        "run_manifest.json", "analysis_environment.json",
+        "qa_replay_participant.html", "qa_replay_researcher.html",
+    )}
+    files["sessions/p1-free.jsonl"] = "".join(json.dumps(event) + "\n" for event in events).encode()
     manifest = {
-        "files": [
-            {"path": "ratings.csv", "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
-        ]
+        "participant_id": "p1", "run_ids": ["run-1"],
+        "files": [{"path": name, "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)} for name, payload in files.items()],
     }
     with zipfile.ZipFile(export, "w") as zf:
-        zf.writestr("ratings.csv", payload)
+        for name, payload in files.items():
+            zf.writestr(name, payload)
         zf.writestr("manifest.json", json.dumps(manifest))
-    assert verify_export("p1", data_root=data_root)["files"] == 1
-    with zipfile.ZipFile(export, "a") as zf:
-        zf.writestr("ratings.csv", b"broken")
+    assert verify_export("p1", data_root=data_root)["files"] == len(files)
+    files["ratings.csv"] = b"broken"
+    with zipfile.ZipFile(export, "w") as zf:
+        for name, payload in files.items():
+            zf.writestr(name, payload)
+        zf.writestr("manifest.json", json.dumps(manifest))
     with pytest.raises(ValueError, match="hash"):
         verify_export("p1", data_root=data_root)
 
@@ -152,7 +167,12 @@ def test_pipeline_completes_and_resume_reuses_stages(tmp_path, monkeypatch):
         ("run_omniquery_baseline", "omniquery"), ("ensure_ask_index", "ensure_index"),
         ("warm_ask_matrices", "warm"),
     ):
-        monkeypatch.setattr(f"mgx.participant_local.workflow.{module_name}", lambda *args, _label=label, **kwargs: calls.append(_label) or {})
+        valid = {
+            "vlm": {"failed": 0},
+            "mining": {"triple": {"results": {"stable": {"ok": 1}, "contextual": {"ok": 1}, "evolving": {"ok": 1}}}},
+            "omniquery": {"knowledge_count": 1, "context_count": 1},
+        }
+        monkeypatch.setattr(f"mgx.participant_local.workflow.{module_name}", lambda *args, _label=label, **kwargs: calls.append(_label) or valid.get(_label, {}))
     monkeypatch.setattr("mgx.participant_local.workflow._validate_run", lambda *args: {"graph.db": {"pattern": 1}})
 
     first = run_pipeline("p1", data_root=data_root, resume=True)
@@ -230,6 +250,10 @@ def test_session_create_uses_single_free_session(tmp_path, monkeypatch):
     result = create_study_session("p1", data_root=data_root)
     assert captured["phase"] == "free"
     assert result["url"].endswith("/study/s/p1-20261223-120000")
+    monkeypatch.setattr("mgx.participant_local.workflow.urllib.request.urlopen", lambda request: (_ for _ in ()).throw(AssertionError("duplicate session")))
+    recovered = create_study_session("p1", data_root=data_root)
+    assert recovered["recovered"] is True
+    assert recovered["session_id"] == "p1-20261223-120000"
 
 
 def test_doctor_initializes_workflow(tmp_path, monkeypatch):
@@ -238,9 +262,80 @@ def test_doctor_initializes_workflow(tmp_path, monkeypatch):
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "test")
     monkeypatch.setenv("AMAP_WEB_KEY", "test")
-    monkeypatch.setenv("MGX_CLAUDE_CLI", "/test/claude")
+    cli = tmp_path / "claude"
+    cli.write_text("#!/bin/sh\n")
+    cli.chmod(0o755)
+    monkeypatch.setenv("MGX_CLAUDE_CLI", str(cli))
     monkeypatch.setenv("MGX_SKIP_EMBEDDING", "0")
     monkeypatch.setenv("NO_METADATA", "0")
+    monkeypatch.setattr("mgx.participant_local.workflow._probe_credentials", lambda: {"dashscope": "ok", "deepseek": "ok", "amap": "ok"})
     result = doctor("p1", data_root=tmp_path)
     assert result["ready"] is True
     assert (tmp_path / "participant_workflows" / "p1" / "state.json").is_file()
+
+
+def test_supplement_cannot_replace_initial_selection(tmp_path):
+    data_root = tmp_path / "data"
+    source = tmp_path / "source.jpg"
+    _photo(source)
+    index_photos("p1", [tmp_path], data_root=data_root)
+    with pytest.raises(ValueError, match="initial selection"):
+        confirm_selection("p1", "2024-01-01", "2024-01-02", data_root=data_root, supplement=True)
+
+
+def test_failed_vlm_is_not_marked_complete(tmp_path, monkeypatch):
+    data_root = tmp_path / "data"
+    base = data_root / "participant_workflows" / "p1"
+    base.mkdir(parents=True)
+    (base / "prepared_manifest.json").write_text(json.dumps({"photos": [{"id": 1, "path": "x.jpg"}]}))
+    authorize_processing("p1", data_root=data_root)
+    monkeypatch.setattr("mgx.participant_local.workflow.create_run", lambda *args, **kwargs: "run-1")
+    monkeypatch.setattr("mgx.participant_local.workflow.ingest_run", lambda *args, **kwargs: {"photo_count": 1000})
+    monkeypatch.setattr("mgx.participant_local.workflow.run_face_detect", lambda *args, **kwargs: {})
+    monkeypatch.setattr("mgx.participant_local.workflow.run_vlm_semantics", lambda *args, **kwargs: {"done": 0, "failed": 1000})
+    with pytest.raises(RuntimeError, match="VLM incomplete"):
+        run_pipeline("p1", data_root=data_root, resume=True)
+    state = json.loads((base / "state.json").read_text())
+    assert "vlm" not in state["completed_stages"]
+
+
+def test_doctor_rejects_truthy_skip_flags(tmp_path, monkeypatch):
+    from mgx.participant_local.workflow import doctor
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "test")
+    monkeypatch.setenv("AMAP_WEB_KEY", "test")
+    monkeypatch.setenv("MGX_SKIP_EMBEDDING", "true")
+    with pytest.raises(ValueError, match="must be 0"):
+        doctor("p1", data_root=tmp_path)
+
+
+def test_cleanup_accepts_verified_dead_server_pid(tmp_path, monkeypatch):
+    from mgx.participant_local.workflow import cleanup, _save_state
+
+    data_root = tmp_path / "data"
+    _save_state("p1", data_root, {"participant_id": "p1", "current_state": "EXPORT", "server_pid": 12345})
+    monkeypatch.setattr("mgx.participant_local.workflow._pid_running", lambda pid: False)
+    result = cleanup("p1", data_root=data_root, dry_run=False, confirmed=True)
+    assert result["removed"]
+
+
+def test_exclude_photo_returns_to_supplement_when_below_minimum(tmp_path):
+    from mgx.participant_local.workflow import exclude_photo, _write_json
+
+    data_root = tmp_path / "data"
+    base = data_root / "participant_workflows" / "p1"
+    photos = [
+        {"id": i + 1, "path": f"/p/{i}.jpg", "timestamp": f"2024-{1 + i // 250:02d}-{1 + i % 28:02d}T12:00:00"}
+        for i in range(1000)
+    ]
+    _write_json(base / "selection.json", {"photos": photos, "initial_valid": True})
+    with pytest.raises(NeedsSupplement):
+        exclude_photo("p1", 1, data_root=data_root)
+    assert len(json.loads((base / "selection.json").read_text())["photos"]) == 999
+    source = tmp_path / "replacement.jpg"
+    _photo(source)
+    index_photos("p1", [tmp_path], data_root=data_root)
+    result = confirm_selection("p1", "2024-01-01", "2024-01-02", data_root=data_root, supplement=True)
+    assert result["selected"] == 1000
+    assert result["added"] == 1
