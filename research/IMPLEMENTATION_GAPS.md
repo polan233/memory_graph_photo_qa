@@ -1,5 +1,7 @@
 # 实验方案的实现差距（交接给开发 agent）
 
+> 当前约束提示（2026-12-23）：本文件是 2026-12-03 的历史交接记录。当前以 Google Doc、招募海报、`research/EXPERIMENT_PLAN.md`、`research/FRAMING.md` 和 `research/PARTICIPANT_DATA_ARCHIVE.md` 为准。当前实验不做参与者知识打分、研究访谈或录音；RQ3 使用纯日志，RQ4 使用会话外开放编码。早期 G5/G10、知识回放和访谈相关事项不属于当前导出或实验要求。
+
 日期：2026-12-03。方案依据 `research/EXPERIMENT_PLAN.md`（流程）、`research/FRAMING.md`（RQ 与指标）和 `research/DRAFTS.md`「RQ3 细化」（联想指标的完整定义）。每一项开工前按 `AGENTS.md` 先在 `docs/superpowers/specs/` 写 spec。编码约束以 `AGENTS.md` 为准：不加空的 try/except；问答两种检索互不读对方的库（离线分析脚本不受此限）。
 
 ## 现状基线
