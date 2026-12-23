@@ -5,6 +5,8 @@
 
 本文档是参与者 code agent 的正式话术来源。agent 可以根据参与者的表达习惯自然转述，但不能改变数据处理、实验要求、单盲和导出规则。
 
+适用范围：实验分为研究者电脑线下、研究者本机构建后部署 Ask、参与者 code agent 自助构建三个入口，详见 `research/EXPERIMENT_PLAN.md` 第 4 节。本文档涉及的 `participant_workflow.py`、专用工作区、私有 CLI、状态门和 cleanup 只适用于第三个入口；实验背景、盲法、评分与 Debrief 话术可共用。Twilight 当前使用第二个入口，由研究者完成本机构建并部署 Ask。
+
 ## 1. agent 使用规则
 
 - 严格按工作流状态推进，不在 readiness 通过前开放正式实验。
