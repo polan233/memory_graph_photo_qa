@@ -15,7 +15,10 @@ from PIL import Image
 def _face_app():
     from insightface.app import FaceAnalysis
 
-    app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
+    kwargs = {"name": "buffalo_l", "providers": ["CPUExecutionProvider"]}
+    if os.getenv("MGX_INSIGHTFACE_ROOT"):
+        kwargs["root"] = os.environ["MGX_INSIGHTFACE_ROOT"]
+    app = FaceAnalysis(**kwargs)
     app.prepare(ctx_id=0, det_size=(640, 640))
     return app
 

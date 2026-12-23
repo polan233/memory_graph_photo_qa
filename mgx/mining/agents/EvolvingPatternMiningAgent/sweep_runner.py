@@ -10,6 +10,7 @@ from claude_agent_sdk import (
     AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient,
     TextBlock, ToolResultBlock, ToolUseBlock, UserMessage,
 )
+from mgx.mining.agents.options import participant_claude_options
 from mgx.mining.agents.EvolvingPatternMiningAgent.prompts import EVOLVING_PATTERN_MINING_SYSTEM_PROMPT
 from mgx.mining.knowledge.plain_text import PARTICIPANT_TEXT_RULE
 from mgx.mining.agents.EvolvingPatternMiningAgent.tools import (
@@ -78,7 +79,7 @@ async def _run_single_batch(
     server = build_evolving_pattern_mcp_server(graph_db_path)
     allowed = [f"mcp__evolving_pattern_mining__{name}" for name in TOOL_NAMES]
 
-    options = ClaudeAgentOptions(
+    options = participant_claude_options(
         system_prompt=focus_prompt,
         mcp_servers={"evolving_pattern_mining": server},
         allowed_tools=allowed,

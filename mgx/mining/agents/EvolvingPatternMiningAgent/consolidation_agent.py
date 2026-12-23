@@ -13,6 +13,7 @@ from claude_agent_sdk import (
     tool, create_sdk_mcp_server,
 )
 from mgx.graph.schema import connect_graph_db
+from mgx.mining.agents.options import participant_claude_options
 
 _DISABLED_BUILTINS = [
     "Bash", "Read", "Write", "Edit", "Glob", "Grep",
@@ -141,7 +142,7 @@ class ConsolidationAgent:
         server = build_consolidation_mcp_server(self._graph_db_path)
         allowed = ["mcp__consolidation__list_all_patterns", "mcp__consolidation__delete_pattern"]
 
-        options = ClaudeAgentOptions(
+        options = participant_claude_options(
             system_prompt=CONSOLIDATION_PROMPT,
             mcp_servers={"consolidation": server},
             allowed_tools=allowed,

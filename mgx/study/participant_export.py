@@ -131,6 +131,14 @@ def _readme(participant_id: str, run_ids: list[str], session_count: int) -> byte
 """.encode("utf-8")
 
 
+def _portable_manifest(manifest: dict) -> dict:
+    photos = [
+        {**entry, "path": f"photos/{entry['id']}"}
+        for entry in manifest.get("photos", [])
+    ]
+    return {**manifest, "photos": photos}
+
+
 def build_participant_export(
     participant_id: str,
     *,
@@ -166,7 +174,7 @@ def build_participant_export(
         photo_rows.extend(_photo_metadata(run_id, data_root))
         knowledge_rows.extend(_knowledge(run_id, data_root))
         manifest_path = run_dir(run_id, data_root=data_root) / "run_manifest.json"
-        run_manifests[run_id] = _read_json(manifest_path)
+        run_manifests[run_id] = _portable_manifest(_read_json(manifest_path))
     columns = ["run_id", "photo_id", "exif_time", "auto_segment", "baseline_window", "source_order"]
     files["photo_metadata.csv"] = _csv_bytes(columns, photo_rows)
     files["knowledge.jsonl"] = "".join(

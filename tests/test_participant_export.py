@@ -111,6 +111,10 @@ def test_minimal_export_contains_analysis_and_replay_inputs_only(ask_run):
         assert all(row["title"] and row["summary"] for row in knowledge)
 
         manifest = json.loads(zf.read("manifest.json"))
+        portable_run_manifest = zf.read("run_manifest.json").decode("utf-8")
+        assert str(ROOT) not in portable_run_manifest
+        exported_run = json.loads(portable_run_manifest)[run_id]
+        assert all(photo["path"] == f"photos/{photo['id']}" for photo in exported_run["photos"])
         assert manifest["schema_version"] == 1
         assert manifest["run_ids"] == [run_id]
         assert manifest["participant_id"] == "P01"

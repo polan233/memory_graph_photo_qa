@@ -15,6 +15,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from mgx.mining.agents.options import participant_claude_options
 from mgx.mining.agents.StablePatternMiningAgent.prompts import STABLE_PATTERN_MINING_SYSTEM_PROMPT
 from mgx.mining.agents.StablePatternMiningAgent.tools import TOOL_NAMES, build_stable_pattern_mcp_server
 
@@ -62,7 +63,7 @@ class StablePatternMiningAgent:
         if self._verbose:
             print(f"{DIM}   Creating ClaudeAgentOptions...{RESET}", flush=True)
 
-        options = ClaudeAgentOptions(
+        options = participant_claude_options(
             system_prompt=STABLE_PATTERN_MINING_SYSTEM_PROMPT,
             mcp_servers={"stable_pattern_mining": server},
             allowed_tools=allowed,

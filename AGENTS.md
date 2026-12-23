@@ -72,7 +72,7 @@ memory_graph_experiment/
 - 共享 skill 正文：`.agents/skills/mgx-local-participant/SKILL.md`，由 Codex 和 DeepSeek Harness（DSH）原生发现；Claude Code 入口为 `.claude/skills/mgx-local-participant/SKILL.md`，Kimi Code 入口为 `.kimi-code/skills/mgx-local-participant/SKILL.md`。两个入口只引用共享正文，修改规则时只改 `.agents` 版本。
 - 参与者话术统一放在 `docs/participant_local/agent_script.md`，修改话术时同步共享 skill 中的交互约束。
 - 研究者 prompt 和直接 SK 使用 `docs/participant_local/*.local.md`、`*.local.env`，只保留在本地，不提交。
-- skill 依赖 `scripts/participant_workflow.py`；命令缺失时必须停止，不能用 README 或临时命令拼接替代。
+- 统一命令入口：`python scripts/participant_workflow.py --participant-id <id> doctor`，随后按共享 skill 执行 `photos`、`authorize-processing --yes`、`run --resume`、`session create`、`export verify` 与 `cleanup`。
 - superpowers spec 与 plan 留在本地忽略的 `docs/superpowers/`，不要为了分发把它们移入可提交目录。
 
 ## 本地开发

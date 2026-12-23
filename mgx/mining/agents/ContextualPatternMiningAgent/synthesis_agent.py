@@ -15,6 +15,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from mgx.mining.agents.options import participant_claude_options
 from mgx.mining.agents.ContextualPatternMiningAgent.prompts import CONTEXTUAL_SYNTHESIS_SYSTEM_PROMPT
 from mgx.mining.agents.ContextualPatternMiningAgent.tools import build_contextual_synthesis_mcp_server
 
@@ -51,7 +52,7 @@ class ContextualSynthesisAgent:
         server = build_contextual_synthesis_mcp_server(self._raw_findings, self._graph_db_path)
         allowed = [f"mcp__contextual_synthesis__{name}" for name in TOOL_NAMES]
 
-        options = ClaudeAgentOptions(
+        options = participant_claude_options(
             system_prompt=CONTEXTUAL_SYNTHESIS_SYSTEM_PROMPT,
             mcp_servers={"contextual_synthesis": server},
             allowed_tools=allowed,
